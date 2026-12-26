@@ -7,9 +7,10 @@
 // the third left alone, which at the mark goes over to it, at a far tempo. The bar is watched for going backward all along.
 // The stretcher, the way over's own key, the keys of made-up chords and the drop in a made-up analysis by themselves come first. With a word
 // after it, another day: `slow`, a model hardly faster than the song; `noclip`, no music of the next song to be had; `loads`, the model
-// there only after 45 s; `held`, a mashup with next held in it; there the next song is to come in all the same; `begins`, a song tapped on; `clean`, soft songs
+// there only after 45 s; `held`, a mashup with next held in it; there the next song is to come in all the same; `begins`, a song tapped on; `hands`, the volumes, the
+// speed and the fader; `clean`, soft songs
 // a semitone apart, for a click to be heard, and the next song's key on its way back to its own.
-//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|clean] [file.wav]
+//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|hands|clean] [file.wav]
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
 #import <pthread.h>
@@ -94,7 +95,7 @@ static double now(void) {
     return mach_absolute_time() * (double)base.numer / base.denom / 1e9;
 }
 
-static bool sg_slow, sg_noClip, sg_loads, sg_holds, sg_clean, sg_begins;
+static bool sg_slow, sg_noClip, sg_loads, sg_holds, sg_clean, sg_begins, sg_hands;
 @interface Shares : SGSingSeparator
 @end
 @implementation Shares {
@@ -601,8 +602,8 @@ static void writeSound(const char *path) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads"), sg_holds |= !strcmp(argv[i], "held"), sg_clean |= !strcmp(argv[i], "clean"), sg_begins |= !strcmp(argv[i], "begins");
-        const bool worse = sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins;
+        for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads"), sg_holds |= !strcmp(argv[i], "held"), sg_clean |= !strcmp(argv[i], "clean"), sg_begins |= !strcmp(argv[i], "begins"), sg_hands |= !strcmp(argv[i], "hands");
+        const bool worse = sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins || sg_hands;
         int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
         if (sg_clean) sg_key = 0;
@@ -627,6 +628,17 @@ int main(int argc, char **argv) {
             // A song tapped on: it goes on from some bars before its best part, and its stretch begins there.
             after(12, ^{ skipTo(1, SGSingLeaveNow); });
             after(20, ^{ SGSingMashupClips(@[@"song 2"]); });
+        }
+        if (sg_hands) {
+            after(8, ^{ SGSingMashupSetVolume(SGSingMixBass, 0), SGSingMashupSetVolume(SGSingMixDrums, 0), SGSingMashupSetVolume(SGSingMixMelody, 0); });
+            after(11, ^{ for (int p = 0; p < kSGSingMixParts; p++) SGSingMashupSetVolume((SGSingMixPart)p, 1); });
+            after(12, ^{ SGSingMashupSetSpeed(1.2); });
+            after(16, ^{ SGSingMashupSetSpeed(1); });
+            after(17, ^{ SGSingMashupOver(@"song 1"); });
+            // Off its middle it holds the way over back, which is due 8 s after the mashup began.
+            after(23, ^{ SGSingMashupSetFader(-1); });
+            after(26, ^{ SGSingMashupSetFader(1); });
+            after(29, ^{ SGSingMashupSetFader(0); });
         }
         if (sg_holds) {
             after(kOverAt, ^{ SGSingMashupOver(@"song 1"); });
@@ -657,6 +669,29 @@ int main(int argc, char **argv) {
         // A seek is a wait of its own.
         bad += longest > kRate * (sg_begins ? 1.0 : 0.45);
         static Hit one[600], two[600];
+        if (sg_hands) {
+            // How loud each song's tone is, in the middle of each thing done; and how fast its beats are.
+            double (^most)(int, double, double) = ^double(int song, double from, double to) {
+                double loud = 0;
+                for (double t = from; t < to; t += 0.004) loud = fmax(loud, tone((long)(t * kRate), kSongs[song].tone));
+                return loud;
+            };
+            double (^beats)(double, double) = ^double(double from, double to) {
+                static Hit found[100];
+                int count = hits(kSongs[0].tone, from, to, found);
+                return count > 1 ? (found[count - 1].at - found[0].at) / (count - 1) : 0;
+            };
+            const double whole = most(0, 5, 7.5), voice = most(0, 8.8, 10.8), fast = beats(13, 15.8), slow = beats(4.5, 7.8), both[2] = {most(0, 20.5, 22.8), most(1, 20.5, 22.8)};
+            const double one[2] = {most(0, 23.8, 25.8), most(1, 23.8, 25.8)}, other[2] = {most(0, 26.8, 28.8), most(1, 26.8, 28.8)};
+            printf("a voice alone is %.2f of the song (0.1); at 1.2 its beats are %.3f s apart, from %.3f (0.417 of 0.5)\n", voice / whole, fast, slow);
+            printf("of %.3f alone, in a mashup the two are %.3f and %.3f; at its one end %.3f and %.3f, at the other %.3f and %.3f\n", whole, both[0], both[1], one[0], one[1], other[0], other[1]);
+            int found = clicks(8, 30);
+            bad += fabs(voice / whole - 0.1) > 0.04 || fabs(fast - 0.4167) > 0.006 || fabs(slow - 0.5) > 0.004;
+            bad += one[1] > 0.01 || one[0] < 0.6 * whole || other[0] > 0.01 || other[1] < 0.8 * both[1];
+            bad += found > 0;
+            printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
+            return bad != 0;
+        }
         if (sg_begins) {
             printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times, %.2f s at worst\n", sg_from[1], sg_joined[2], sg_drops, sg_drop);
             // Its bar begins anew where it is gone into, a moment after it began.
