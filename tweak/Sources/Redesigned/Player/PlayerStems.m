@@ -223,6 +223,14 @@ static NSArray<SPTPlayerTrack *> *coming(void) {
         NSString *uri = SGURIString([(SPTPlayerTrack *)item URI]);
         if ([uri hasPrefix:@"spotify:track:"] || [uri hasPrefix:@"spotify:local:"]) [tracks addObject:item];
     }
+    // The one picked to be next, wherever in the queue it is.
+    NSString *picked = SGSingMashupPicked();
+    for (id item in picked ? (NSArray *)future : @[]) {
+        if (![item isKindOfClass:objc_getClass("SPTPlayerTrack")] || ![SGURIString([(SPTPlayerTrack *)item URI]) isEqualToString:picked]) continue;
+        [tracks removeObject:item];
+        [tracks insertObject:item atIndex:0];
+        break;
+    }
     return tracks;
 }
 
@@ -295,6 +303,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 @property (nonatomic, readonly) SGRStemDisc *disc;
 @property (nonatomic, copy) void (^tapped)(void);
 @property (nonatomic, copy) void (^holds)(BOOL down);
+@property (nonatomic, copy) void (^turns)(float volume);   // dragged up or down while it is held
+@property (nonatomic) float volume;                         // 0 to 1, which its name says where it is not 1
 - (instancetype)initWithPart:(SGSingMixPart)part;
 - (void)setRim:(UIColor *)color settled:(BOOL)settled;
 // One song's cover goes over into the other's, in `seconds`, as the part itself does.
@@ -305,7 +315,10 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     UIView *_badge, *_rim;
     UIImageView *_glyph;
     UILabel *_name;
-    BOOL _held;
+    BOOL _held, _turning;
+    CGFloat _from;       // where the finger was, and how loud it was, as it began to turn it
+    float _was;
+    NSString *_called;
 }
 
 - (instancetype)initWithPart:(SGSingMixPart)part {
@@ -325,7 +338,9 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _glyph.tintColor = UIColor.whiteColor;
     [_badge addSubview:_glyph];
     _name = [UILabel new];
-    _name.text = SGSingMixPartName(part);
+    _called = SGSingMixPartName(part);
+    _volume = 1;
+    _name.text = _called;
     _name.font = SGRFont(UIFontTextStyleCaption1, UIFontWeightSemibold, UIContentSizeCategoryExtraExtraLarge);
     _name.textColor = SGRSecondary();
     _name.textAlignment = NSTextAlignmentCenter;
@@ -336,7 +351,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(wasTapped)]];
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = _name.text;
-    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityTraits = UIAccessibilityTraitButton | UIAccessibilityTraitAdjustable;
     return self;
 }
 
@@ -378,12 +393,44 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     if (self.tapped) self.tapped();
 }
 
+- (void)setVolume:(float)volume {
+    if (volume == _volume) return;
+    _volume = volume;
+    _name.text = volume == 1 ? _called : [NSString stringWithFormat:@"%@ · %.0f%%", _called, volume * 100];
+    _rim.alpha = _badge.alpha = 0.35 + 0.65 * volume;
+    _disc.alpha = 0.3 + 0.7 * volume;
+}
+
+// Held still it is heard alone; dragged up or down from there it is as loud as the finger says, the whole way in a hundred points and
+// a half, and all the others are heard with it.
+- (void)turnTo:(CGFloat)y {
+    if (!_turning) {
+        if (fabs(y - _from) < 10) return;
+        _turning = YES;
+        _from = y;
+        _was = _volume;
+        if (self.holds) self.holds(NO);
+    }
+    float volume = fmaxf(0, fminf(_was + (float)((_from - y) / 150), 1));
+    if (volume > 0.97f) volume = 1;
+    if (volume == _volume) return;
+    if (volume == 0 || volume == 1) [[UISelectionFeedbackGenerator new] selectionChanged];
+    self.volume = volume;
+    if (self.turns) self.turns(volume);
+}
+
+- (void)accessibilityIncrement { self.volume = fminf(1, _volume + 0.1f); if (self.turns) self.turns(_volume); }
+- (void)accessibilityDecrement { self.volume = fmaxf(0, _volume - 0.1f); if (self.turns) self.turns(_volume); }
+
 - (void)held:(UILongPressGestureRecognizer *)hold {
     BOOL down = hold.state == UIGestureRecognizerStateBegan || hold.state == UIGestureRecognizerStateChanged;
+    CGFloat y = [hold locationInView:self.superview].y;
+    if (hold.state == UIGestureRecognizerStateBegan) _from = y, _turning = NO;
+    if (hold.state == UIGestureRecognizerStateChanged) [self turnTo:y];
     if (down == _held) return;
     _held = down;
     SGRAnimate(SGRMotionPress, ^{ self.transform = down ? CGAffineTransformMakeScale(1.08, 1.08) : CGAffineTransformIdentity; }, nil);
-    if (self.holds) self.holds(down);
+    if (self.holds && !(_turning && !down)) self.holds(down);
 }
 
 - (BOOL)accessibilityActivate {
@@ -502,6 +549,8 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     NSUInteger _pick;                   // which of the songs to come the mashup is with
     NSString *_over;                    // that one's URI while it is asked for or heard
     CAShapeLayer *_load;                // round the button in the middle until it is
+    UIPanGestureRecognizer *_fades;     // on that button: from the one song to the other
+    double _fadedFrom;
     SGSingLeave _forcedAs;              // what the hold, or a tap on the disc's button, asked for
     CFAbsoluteTime _forcedAt;
     NSUInteger _holds, _looks;
@@ -565,6 +614,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
         SGRStemPart *view = [[SGRStemPart alloc] initWithPart:part];
         view.tapped = ^{ [weakSelf turn:part]; };
         view.holds = ^(BOOL down) { [weakSelf solo:part down:down]; };
+        view.turns = ^(float volume) { [weakSelf turn:part to:volume]; };
         view.alpha = 0;
         view.hidden = YES;
         [self addSubview:view];
@@ -623,6 +673,10 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     _load.opacity = 0;
     _load.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(kMiddle / 2, kMiddle / 2) radius:kMiddle / 2 + 3 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
     [_middle.layer addSublayer:_load];
+    // Between two songs a finger mixed it is a fader too: dragged toward one of them, that one takes over.
+    _fades = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(faded:)];
+    _fades.delegate = self;
+    [_middle addGestureRecognizer:_fades];
     [_third addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(nextPick)]];
     for (int i = 0; i < 2; i++) {
         for (int way = 0; way < 2; way++) {
@@ -814,7 +868,8 @@ static BOOL sg_reading;
         // The one that goes leaves toward where it stood.
         x[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24, y[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24;
     } else {
-        double share = _over || _phase == SGSingStemOver ? 0.5 : _phase == SGSingStemMixed || _phase == SGSingStemCrossing ? 0.5 : 1;
+        const double fader = SGSingMashupFader();
+        double share = _over || _phase == SGSingStemOver ? 0.5 - 0.5 * fader : _phase == SGSingStemMixed || _phase == SGSingStemCrossing ? 0.5 : 1;
         r[_main] = kLeast + kGrows * share;
         r[other] = kLeast + kGrows * (1 - share);
         if (_heldSong >= 0) {
@@ -887,6 +942,8 @@ static BOOL sg_reading;
     CGPoint cross = _center;
     if (!_open && r[0] + r[1] > 1) {
         CGFloat share = r[other] < 1 ? 0 : r[_main] / (r[0] + r[1]), in = MIN(1, r[other] / (_stage * kLeast));
+        // By the fader it stands nearer the one that is heard more.
+        share = MAX(0, MIN(share + 0.42 * SGSingMashupFader(), 1));
         cross = CGPointMake(at[_main].x + (at[other].x - at[_main].x) * share * in, at[_main].y + (at[other].y - at[_main].y) * share * in);
     }
     _middle.bounds = CGRectMake(0, 0, kMiddle, kMiddle);
@@ -1083,6 +1140,7 @@ static UIControl *addControl(void) {
         SGSingMixPart part = (SGSingMixPart)i;
         BOOL on = mixed || SGSingMashupPartOn(part);
         [_parts[i] setRim:mixed && (_phase == SGSingStemMixed ? SGSingMashupFromBase(part) : SGSingMashupIsNext(part)) ? UIColor.whiteColor : lit settled:on && SGSingMashupSettled(part)];
+        _parts[i].volume = SGSingMashupVolume(part);
         CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
         if (fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
     }
@@ -1276,6 +1334,34 @@ static id<SPTPlayer> player(void) {
     [self showLoad];
 }
 
+#pragma mark the fader
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+    return recognizer != _fades || SGSingMashupFades();
+}
+
+// The player's own pans wait to hear whether this one begins.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+    return recognizer == _fades && [other isKindOfClass:UIPanGestureRecognizer.class];
+}
+
+- (void)faded:(UIPanGestureRecognizer *)pan {
+    const NSInteger other = 1 - _main;
+    if (pan.state == UIGestureRecognizerStateBegan) _fadedFrom = SGSingMashupFader();
+    if (pan.state != UIGestureRecognizerStateBegan && pan.state != UIGestureRecognizerStateChanged) return;
+    // Along the line from the one disc to the other.
+    const double x = _where[other].x.to - _where[_main].x.to, y = _where[other].y.to - _where[_main].y.to, far = fmax(1, hypot(x, y));
+    const CGPoint by = [pan translationInView:self];
+    double place = fmax(-1, fmin(_fadedFrom + (by.x * x + by.y * y) / far / (0.6 * far), 1));
+    if (fabs(place) < 0.08) place = 0;
+    const double was = SGSingMashupFader();
+    if (place == was) return;
+    if (place == 0 || fabs(place) == 1) [_feedback selectionChanged];
+    SGSingMashupSetFader(place);
+    [self aim:YES];
+    [self draw];
+}
+
 - (void)nextPick {
     if (!_over) return;
     [_feedback selectionChanged];
@@ -1340,6 +1426,10 @@ static id<SPTPlayer> player(void) {
     if (_phase == SGSingStemAlone) SGSingMashupSetPartOn(part, !SGSingMashupPartOn(part));
     else SGSingMashupSetFromBase(part, !SGSingMashupFromBase(part));
     [self refresh];
+}
+
+- (void)turn:(SGSingMixPart)part to:(float)volume {
+    SGSingMashupSetVolume(part, volume);
 }
 
 // Only the parts with a finger on them are heard, however many, and all again as the last one lifts.

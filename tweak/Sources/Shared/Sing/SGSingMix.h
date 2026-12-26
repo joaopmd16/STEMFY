@@ -40,6 +40,9 @@ void SGSingMixMoveToTwoParts(void);
 // parts of their own only with the Instruments model. Solo: the parts heard alone, a bit each,
 // at once, wherever they are from; 0 for all.
 BOOL SGSingMashupHasPart(SGSingMixPart part);
+// How loud a part is, 0 to 1, whichever song it is from: as it was once the stem mode is off.
+float SGSingMashupVolume(SGSingMixPart part);
+void SGSingMashupSetVolume(SGSingMixPart part, float volume);
 BOOL SGSingMashupFromBase(SGSingMixPart part);
 // Whether what is heard of a part is the other song's by now: the next one's on the way to that, each from its own bar on.
 BOOL SGSingMashupIsNext(SGSingMixPart part);

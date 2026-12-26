@@ -20,8 +20,10 @@
 @property (atomic) BOOL heard, failed, refined;
 @property (atomic) double loud;            // of the whole of it as it came
 @property (atomic) double progress;        // of the work on it, 0 to 1
-// Stereo at kSGSingRate, copied; at most 18 s are kept.
+// Stereo at kSGSingRate, copied; at most 28 s are kept.
 - (instancetype)initWithLeft:(const float *)left right:(const float *)right frames:(uint64_t)count;
+// No more than so many seconds of it, for one that is waited for: before it is told apart.
+- (void)keepTo:(double)seconds;
 // Tells it apart on the engine's worker while that has nothing of its own to do; `done` there.
 - (void)separateOn:(SGSingEngine *)engine done:(void (^)(void))done;
 // Its beat, off the main thread.

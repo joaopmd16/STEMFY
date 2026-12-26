@@ -298,6 +298,9 @@ UIView *SGRPlayerSpotifyView(void);
 // The eye in the header: only the picture, the names and the lyrics stay, for a screenshot, until a tap (PlayerLyrics.x).
 BOOL SGRPlayerClean(void);
 void SGRPlayerSetClean(BOOL clean, BOOL animated);
+// With a clip playing behind it and the lyrics closed, that is the clip alone, whole and undimmed, with the names at the screen's foot; a tap
+// in the middle of the clip does it too (PlayerLyrics.x). The clip's part of it (PlayerMotion.x).
+void SGRPlayerMotionSetBare(BOOL bare, BOOL animated);
 // A sheet, a menu or an alert over the player (PlayerLyrics.x).
 BOOL SGRPlayerCoveredBySheet(void);
 // Spotify's music video is on in the player (PlayerMotion.x).

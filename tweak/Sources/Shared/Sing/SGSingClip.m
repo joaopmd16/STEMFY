@@ -3,7 +3,7 @@
 #import "SGSingBeatModel.h"
 #import "SGSingSeparator.h"
 
-static const uint64_t kMost = 18 * kSGSingRate, kLeast = 8 * kSGSingRate;
+static const uint64_t kMost = 28 * kSGSingRate, kLeast = 8 * kSGSingRate;
 static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOver;   // a window goes over into the next for a quarter of a second
 
 @implementation SGSingClip {
@@ -27,6 +27,10 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         free(_song[c]);
         for (int p = 0; p < kSGSingMashParts; p++) free(parts[p][c]);
     }
+}
+
+- (void)keepTo:(double)seconds {
+    frames = MIN(frames, (uint64_t)(seconds * kSGSingRate));
 }
 
 - (void)separateOn:(SGSingEngine *)engine done:(void (^)(void))done {

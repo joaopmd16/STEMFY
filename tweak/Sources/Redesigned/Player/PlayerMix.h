@@ -60,6 +60,9 @@ void SGRPlayerStemsSetDiscHidden(BOOL hidden);
 void SGRPlayerStemsToggleParts(void);
 // Its options (PlayerStemOptions.m): transition, key, beat, and the parts of a mashup.
 void SGRPlayerStemOptionsPresent(UIView *anchor);
+@class SGModRow;
+UIViewController *SGRPlayerStemKeyPage(SGModRow *choice);   // the two songs' keys on the Camelot clock, over that row (PlayerStemStrategy.m)
+UIViewController *SGRPlayerStemNextPage(void);               // the queue by how well each goes after the song that plays
 // Spotify's controls and title faded under the stem mode's own, on every layout pass, or back; answers the header's row, which
 // stays, in the player's coordinates, CGRectNull with none (PlayerLyrics.x).
 CGRect SGRPlayerStemsFade(BOOL faded);

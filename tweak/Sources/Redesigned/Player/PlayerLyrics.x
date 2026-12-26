@@ -475,11 +475,24 @@ static CGFloat placeMix(UIView *info) {
 }
 
 // The unit's row lays its arranged views out after the unit's own pass, so the transforms go on after it.
+// Whether the clip behind the player has the screen to itself (SGRPlayerSetClean).
+static BOOL clipAlone(void) {
+    return sg_clean && !sg_open && SGRPlayerMotionShowing() && SGSingMashupNow() == SGSingMashupOff;
+}
+
+// From where the title's row is to the screen's foot, where the names stand under a clip alone.
+static CGFloat clipDrop(UIView *info) {
+    UIView *host = sg_host;
+    if (!clipAlone() || !host) return 0;
+    CGFloat foot = CGRectGetMaxY(host.bounds) - MAX(host.safeAreaInsets.bottom, 12) - 14;
+    return MAX(0, foot - CGRectGetMaxY(untransformed(info, host)));
+}
+
 static void placeTitleRow(SGRLyricsLayout l) {
     UIView *info = sg_info.viewIfLoaded;
     if (!info) return;
     [SGRowIn(info) layoutIfNeeded];
-    CGFloat lift = sg_open ? l.lift : 0, shift = sg_open ? l.shift : 0;
+    CGFloat lift = sg_open ? l.lift : clipDrop(info), shift = sg_open ? l.shift : 0;
     CGAffineTransform rise = CGAffineTransformMakeTranslation(0, round(lift));
     if (!CGAffineTransformEqualToTransform(info.transform, rise)) info.transform = rise;
     UIView *title = sg_titleElement;
@@ -873,6 +886,39 @@ static void restartRest(void) {
 }
 @end
 
+@interface SGRPlayerClipTap : UITapGestureRecognizer <UIGestureRecognizerDelegate>
+@end
+
+// A tap in the middle of the clip that plays behind the player: the clip alone, until another tap (SGRPlayerShield). Between the header and
+// the title only, and never on a control; it takes the touch from nothing under it, and a double tap is left to whoever wants one.
+@implementation SGRPlayerClipTap
+- (instancetype)init {
+    if (!(self = [super initWithTarget:nil action:nil])) return nil;
+    [self addTarget:self action:@selector(sgr_tappedClip)];
+    self.delegate = self;
+    self.cancelsTouchesInView = NO;
+    self.delaysTouchesEnded = NO;
+    return self;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return ![other isKindOfClass:UITapGestureRecognizer.class] || ((UITapGestureRecognizer *)other).numberOfTapsRequired == 1;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other {
+    return [other isKindOfClass:UITapGestureRecognizer.class] && ((UITapGestureRecognizer *)other).numberOfTapsRequired > 1;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    UIView *host = sg_host, *info = sg_info.viewIfLoaded, *header = sg_header.viewIfLoaded;
+    if (sg_clean || sg_open || sg_moving || !host || !info.window || !SGRPlayerMotionShowing() || SGRPlayerVideoShowing() || SGRPlayerSkinShowing()) return NO;
+    if (SGSingMashupNow() != SGSingMashupOff || SGRPlayerMixSliderUp()) return NO;
+    for (UIView *v = touch.view; v && v != host; v = v.superview) if ([v isKindOfClass:UIControl.class] || [v isKindOfClass:SGRMixSlider.class]) return NO;
+    const CGFloat y = [touch locationInView:host].y, top = header.window ? CGRectGetMaxY([host convertRect:header.bounds fromView:header]) : host.safeAreaInsets.top + 48;
+    return y > top + 8 && y < CGRectGetMinY([host convertRect:info.bounds fromView:info]) - 8;
+}
+- (void)sgr_tappedClip {
+    SGRPlayerSetClean(YES, YES);
+}
+@end
+
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
     if (alone == sg_alone || !host || (alone && !sg_open)) return;
@@ -1207,6 +1253,7 @@ void SGRPlayerSetClean(BOOL clean, BOOL animated) {
         SGRLyricsLayout l = sg_open && host ? layoutIn(host) : (SGRLyricsLayout){0};
         if (l.ok || !sg_open) placeTitleRow(l);
     };
+    SGRPlayerMotionSetBare(clipAlone(), animated);
     if (animated) SGRAnimate(clean ? SGRMotionFade : SGRMotionRespond, fade, nil);
     else fade();
     SGRPlayerStemsLayout(host);
@@ -1242,6 +1289,7 @@ static void replace(void) {
     SGRLyricsLayout l = sg_open ? layoutIn(host) : (SGRLyricsLayout){0};
     if (sg_open && !l.ok) return;
     placeTitleRow(l);
+    if (sg_clean) SGRPlayerMotionSetBare(clipAlone(), YES);   // the next song's clip came in, or it has none
     sg_floating.viewIfLoaded.alpha = sg_open || sg_clean ? 0 : 1;
     if (!sg_open) {
         SGRPlayerLyricsOverlay *existingOverlay = objc_getAssociatedObject(host, &kOverlayKey);
@@ -1295,6 +1343,7 @@ static void replace(void) {
         SGRPlayerWake *wake = [SGRPlayerWake new];
         [host addGestureRecognizer:wake];
         sg_wake = wake;
+        [host addGestureRecognizer:[SGRPlayerClipTap new]];
         SGLog(@"redesign player: the lyrics have the player's view %.0fx%.0f", host.bounds.size.width, host.bounds.size.height);
     }
     replace();
