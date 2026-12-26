@@ -8,13 +8,15 @@
 // `track` is the song that plays.
 void SGSingMashupStart(SGSingEngine *engine, NSString *track);
 void SGSingMashupStop(void);
-// Spotify reports another song, which begins at this position of the engine's.
-void SGSingMashupSongBegan(uint64_t position, NSString *track);
+// Spotify reports another song, which begins at this position of the engine's and is `seconds` in by now.
+void SGSingMashupSongBegan(uint64_t position, double seconds, NSString *track);
 // A skip is about to go out: this song plays on until its end while the next one comes in. From any thread, before the sound held is
 // dropped. NO, and nothing done, where there is nothing to go over with.
 BOOL SGSingMashupLeave(SGSingLeave how);
 // Where the song that plays is, as heard, in seconds, and how long it is. Now and then while it plays, and no seek or skip is on its way.
 void SGSingMashupClock(double heard, double duration);
+// The lines of a song, in seconds: where each begins and ends, one after another. Main thread.
+void SGSingMashupLines(NSString *uri, NSArray<NSNumber *> *bounds);
 // Whether what is heard cannot do without separated sound, so it is waited for: two songs, or a part turned off. One song whole is
 // played as it came, whether the model keeps up or not. And Sing.x says whether the model may be waited for at all.
 BOOL SGSingMashupHolds(void);

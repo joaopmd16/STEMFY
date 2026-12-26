@@ -47,15 +47,13 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart) {
     plan->turns[kSGSingMashDrums] = 4 * drums;
     plan->fade = plan->on ? 0 : MIN(12, 4 * bass);
     plan->hats = MAX(0, 4 * drums - MAX(4, 4 * (drums - bass)));
-    plan->breaks = bars < 4 || 4 * to > 2.7 * plan->rate ? 2 : 4;
+    plan->breaks = 2;
     // This song's melody and drums are gone before the tempo goes: only its voice goes along with that.
     const int least = MAX(4 * drums, plan->fade);
     // Too far for the voice to go along with, it is a short one, as that is over by then.
-    int glides = off < 0.02 ? 4 : off < 0.06 || off > 0.2 ? 8 : 12;
+    int glides = off < 0.02 ? 4 : off < 0.06 || off > 0.26 ? 8 : 12;
     while (glides > 4 && (glides * (plan->period + to) / 2 > kGlides * plan->rate || plan->join - glides < least)) glides -= 4;
     plan->glide = MAX(0, plan->join - glides);
-    // Out of the key the voice is in only once that is over, unless what is between them is no more than how the two are tuned.
-    plan->key = fabs(plan->shift) < 0.5 ? plan->join : plan->join - plan->breaks;
 }
 
 static float loopAt(const int16_t *loop, uint64_t frames, double place) {
@@ -98,9 +96,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     const int follows = plan.bar + (plan.phase + plan.glide) / 4 % MAX(plan.bars, 1), from = MAX(0, MIN(follows, all - (glides + after) / 4));
     const double start = plan.first + 4 * from * plan.own, own = plan.own, period = plan.period / ratio, glide = lasts / ratio;
     const int64_t lead = llround(kPre * kSGSingRate);
-    const uint64_t count = (uint64_t)llround((double)(frames - (uint64_t)llround(turns)) / ratio) + (uint64_t)lead + 2, bends = MIN(count, (uint64_t)(lead + llround(glide) + lead));
-    // The frame of those from which on it is in its own key.
-    const double keyed = (double)lead + (SGSingBedPlace(&plan, plan.key) + pre - turns) / ratio;
+    const uint64_t count = (uint64_t)llround((double)(frames - (uint64_t)llround(turns)) / ratio) + (uint64_t)lead + 2, bends = plan.slides ? count : MIN(count, (uint64_t)(lead + llround(glide) + lead));
     const bool shifts = fabs(plan.shift) > 0.01;
     memset(bed, 0, sizeof *bed);
     __block atomic_bool failed = false;
@@ -108,14 +104,14 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     dispatch_apply(3, DISPATCH_APPLY_AUTO, ^(size_t k) {
         const int p = kParts[k];
         if (!loop->loop[p][0]) return;
-        const bool drums = p == kSGSingMashDrums, two = !drums && shifts && plan.key < plan.join;
-        float *room = calloc((size_t)((two ? 6 : 4) * count), sizeof(float)), *in = malloc(2 * (size_t)clip->frames * sizeof(float)), *other = ratio != 1 ? calloc(2 * (size_t)((double)count * ratio + 64), sizeof(float)) : NULL;
+        const bool drums = p == kSGSingMashDrums, stays = !drums && shifts && plan.slides;
+        float *room = calloc((size_t)(4 * count), sizeof(float)), *in = malloc(2 * (size_t)clip->frames * sizeof(float)), *other = ratio != 1 ? calloc(2 * (size_t)((double)count * ratio + 64), sizeof(float)) : NULL;
         for (int c = 0; c < 2; c++) bed->loop[p][c] = malloc((size_t)frames * sizeof(int16_t));
         if (!room || !in || (ratio != 1 && !other) || !bed->loop[p][0] || !bed->loop[p][1]) {
             failed = true;
         } else {
             const float *const parts[2] = {in, in + clip->frames};
-            float *const bent[2] = {room, room + count}, *const made[2] = {room + 2 * count, room + 3 * count}, *const back[2] = {room + 4 * count, room + 5 * count};
+            float *const bent[2] = {room, room + count}, *const made[2] = {room + 2 * count, room + 3 * count};
             for (int c = 0; c < 2; c++) for (uint64_t i = 0; i < clip->frames; i++) in[(uint64_t)c * clip->frames + i] = clip->parts[p][c][i] * (1.0f / kSGSingLoopScale);
             // Beats on from `start` at a frame, the tempo going evenly over; and the frame of one.
             SGSingMap source = ^double(double frame) {
@@ -127,19 +123,14 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
                 return (double)lead + (beats <= 0 ? beats * period : beats >= glides ? glide + (beats - glides) * own : glideTo(period, own, glides, beats));
             };
             if (!(drums ? SGSingStretchDrums(parts, clip->frames, source, output, bent, bends, kSGSingRate) : SGSingStretchMelody(parts, clip->frames, source, shifts ? plan.shift : 0, bent, bends, kSGSingRate))) failed = true;
-            if (two && !SGSingStretchMelody(parts, clip->frames, source, 0, back, bends, kSGSingRate)) failed = true;
-            // From the next song's own tempo on, the clip as it is.
+            // From the next song's own tempo on, the clip as it is, unless that song comes in in this key.
             const double turn = (double)lead + glide;
             const int64_t as = llround(source(turn) - turn);
             for (int c = 0; c < 2; c++) {
                 for (uint64_t i = 0; i < count; i++) {
-                    float straight = ramp((double)i, turn - 0.03 * kSGSingRate, 0.025 * kSGSingRate);
+                    float straight = stays ? 0 : ramp((double)i, turn - 0.03 * kSGSingRate, 0.025 * kSGSingRate);
                     int64_t at = (int64_t)i + as;
                     float value = straight > 0 && at >= 0 && at < (int64_t)clip->frames ? parts[c][at] : 0, way = i < bends ? bent[c][i] : 0;
-                    if (two && i < bends) {
-                        float keys = ramp((double)i, keyed - 0.03 * kSGSingRate, 0.025 * kSGSingRate);
-                        way += keys * (back[c][i] - way);
-                    }
                     made[c][i] = way * (1 - straight) + value * straight;
                 }
             }
@@ -155,8 +146,8 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
             const int64_t offset = llround(turns) - llround((double)lead * ratio);
             const double perBeat = (double)loop->frames / loop->beats, pace = perBeat / plan.period, phase = pre * pace - plan.phase * perBeat;
             const double early = kEarly * plan.rate, comes = pre + plan.turns[p] * plan.period - early, takes = p == kSGSingMashRest && plan.fade ? plan.fade * plan.period : 0.015 * plan.rate;
-            // Where it is without its low end, from and to; and where nothing of the drums is struck any more.
-            const double thins = pre + SGSingBedPlace(&plan, plan.join - plan.breaks) - early, drops = joins - early, silent = pre + SGSingBedPlace(&plan, plan.join - 0.5) - early;
+            // Where it is without its low end, from and to.
+            const double thins = pre + SGSingBedPlace(&plan, plan.join - plan.breaks) - early, drops = joins - early;
             const double hats = pre + plan.hats * plan.period - early, struck = pre + plan.turns[kSGSingMashDrums] * plan.period - early;
             const bool brings = p == kSGSingMashRest && loop->loop[kSGSingMashDrums][0] && struck > hats;
             for (int c = 0; c < 2 && !failed; c++) {
@@ -189,10 +180,9 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
                             value *= 1 - ramp(at, thins, 0.02 * plan.rate) * back;
                         } else {
                             bool drums = p == kSGSingMashDrums;
-                            if (i % 32 == 0) setPass(&thin, drums ? 260 * pow(3200 / 260.0, way) : 90 * pow(700 / 90.0, way), plan.rate);
+                            if (i % 32 == 0) setPass(&thin, drums ? 200 * pow(1400 / 200.0, way) : 80 * pow(350 / 80.0, way), plan.rate);
                             float high = highOf(&thin, value);
                             value += (high - value) * ramp(at, thins, 0.01 * plan.rate) * back;
-                            if (drums) value *= 1 - ramp(at, silent, 0.012 * plan.rate) * back;
                         }
                     }
                     bed->loop[p][c][i] = (int16_t)(fmaxf(-1.99f, fminf(value, 1.99f)) * kSGSingLoopScale);

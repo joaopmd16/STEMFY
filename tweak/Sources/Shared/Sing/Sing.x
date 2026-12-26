@@ -1689,7 +1689,7 @@ static void watch(void) {
             // Where Spotify's clock says the song began, in what its mixer has handed over.
             SGSingEnginePlace at = SGSingEngineWhere(engine);
             double since = fmax(0, rawPosition(state)) * SGSingEngineRate(engine);
-            SGSingMashupSongBegan(at.written > since ? at.written - (uint64_t)since : 0, track);
+            SGSingMashupSongBegan(at.written > since ? at.written - (uint64_t)since : 0, fmax(0, rawPosition(state)), track);
             if ([track isEqualToString:sg_picked]) SGSingMashupPick(nil);
         }
         forget(@"another song plays", NO);
@@ -1746,7 +1746,21 @@ void SGSingMashupGo(id track, SGSingLeave how) {
 
 void SGSingNameTrack(NSString *uri) {
     SPTPlayerTrack *track = comingTrack(uri);
-    if (track) SGKaraokeRememberTrack(track, [uri componentsSeparatedByString:@":"].lastObject);
+    if (!track) return;
+    SGKaraokeRememberTrack(track, [uri componentsSeparatedByString:@":"].lastObject);
+    // Whether Spotify itself says where the song is to be faded or mixed, as in a playlist it mixes: for the log, by the keys alone.
+    NSDictionary *metadata = track.metadata;
+    NSMutableArray<NSString *> *says = [NSMutableArray array];
+    for (id key in [metadata isKindOfClass:NSDictionary.class] ? metadata.allKeys : @[]) {
+        if (![key isKindOfClass:NSString.class]) continue;
+        for (NSString *word in @[@"fade", @"mix", @"cue", @"transition"]) {
+            if ([[key lowercaseString] containsString:word] && says.count < 20) {
+                [says addObject:key];
+                break;
+            }
+        }
+    }
+    if (says.count) SGLog(@"stems: Spotify has of the next song: %@", [says componentsJoinedByString:@", "]);
 }
 
 void SGSingMashupGoTo(NSString *uri, SGSingLeave how) {
@@ -1761,6 +1775,17 @@ static void tellStems(void) {
     SPTPlayerState *state = SGPlayerState();
     if (!state.isPlaying || state.isPaused || atomic_load(&sg_commandAt)) return;
     SGSingMashupClock(state.position, state.duration);
+    // Its lines once they are in, for a way over to end between two of them.
+    static NSString *told;
+    NSString *track = SGURIString(state.track.URI);
+    NSArray<SGKaraokeLine *> *lines = !track || [told isEqualToString:track] ? nil : SGKaraokeLinesForTrack([track componentsSeparatedByString:@":"].lastObject);
+    if (!lines.count) return;
+    told = track;
+    NSMutableArray<NSNumber *> *bounds = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) {
+        if (line.timing != SGKaraokeTimingNone) [bounds addObjectsFromArray:@[@(line.start / 1000.0), @(SGKaraokeSungEnd(line) / 1000.0)]];
+    }
+    SGSingMashupLines(track, bounds);
 }
 
 NSString *SGSingMashupNote(void) {

@@ -134,6 +134,7 @@ typedef struct {
     // whole, and only what goes, the song's or its own, fades. No part of it is taken up before its own bar, `turns` beats after `beat`.
     bool baked;
     float turns[kSGSingMashParts];
+    bool alone;       // the next song's voice waits for its first bar with the rest of it, as what plays until then is in another key
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
@@ -179,9 +180,16 @@ void SGSingEngineSetAside(SGSingEngine *engine, void (^aside)(SGSingSeparator *s
 // A tempo the two songs share (SGSingGlide.h). With the first of SetSteps' loops the pace goes to `from`, and once the new song is in to
 // 1 over `seconds`; at the pace the output is stretched. SetGlides says whether anything stretches it.
 void SGSingEngineSetGlide(SGSingEngine *engine, double from, double seconds);
+// The pace goes to `to` from where it is, by so much in a second, and stays there: all that is heard faster or slower together, its key
+// kept. SetGlide has it go to 1.
+void SGSingEngineSetPaceTo(SGSingEngine *engine, double to, double bySecond);
 void SGSingEngineSetGlides(SGSingEngine *engine, bool glides);
 bool SGSingEngineGlides(SGSingEngine *engine);
 float SGSingEnginePace(SGSingEngine *engine);
+// The key the next song comes in at, in semitones from its own, as a way over made in advance ends; from there it goes back to its own
+// evenly over `seconds`. Where something stretches the output, that shifts it by SGSingEngineKey.
+void SGSingEngineSetKey(SGSingEngine *engine, float semitones, double seconds);
+float SGSingEngineKey(SGSingEngine *engine);
 bool SGSingEngineLoopOver(SGSingEngine *engine);
 // With the mash on, the seconds separated ahead of what plays: a whole stretch of a song, to play on while Spotify hands over the
 // next. At least what the engine holds anyway, and as much as its rings have room for.
