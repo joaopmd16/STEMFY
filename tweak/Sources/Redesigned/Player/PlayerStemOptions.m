@@ -69,10 +69,12 @@ static void observe(void) {
     });
 }
 
+static NSString *bpmText(double bpm) { return [NSString stringWithFormat:@"%.0f BPM", bpm]; }
+
 static NSString *factsText(void) {
     SGSingSongFacts facts = SGSingFactsOf(SGURIString(SGPlayerState().track.URI));
     if (facts.bpm <= 0) return @"–";
-    NSString *key = SGSingKeyText(facts.key), *bpm = [NSString stringWithFormat:@"%.0f BPM", facts.bpm];
+    NSString *key = SGSingKeyText(facts.key), *bpm = bpmText(facts.bpm * SGSingMashupPace());
     return key ? [NSString stringWithFormat:@"%@ · %@", bpm, key] : bpm;
 }
 
@@ -83,14 +85,26 @@ void SGRPlayerStemOptionsPresent(UIView *anchor) {
     observe();
     SGModRow *grid = choice(@"Beat grid", nil, SGKeyStemSwap, 1, @[@"Bar", @"Beat", @"½ beat", @"¼ beat"], @[@0, @1, @3, @4]), *back = SGHideRow(@"Back at once", @"The other parts are back the moment you let go", SGKeyStemRestore);
     grid.dimsWithout = back.dimsWithout = SGKeyStemSnap;
+    SGModRow *(^keys)(void) = ^SGModRow * { return choice(@"Match the other song", nil, SGKeyStemKey, 0, @[@"Camelot", @"Same key", @"Original", @"With speed"], @[@0, @1, @2, @3]); };
+    // Two keys to look at take two songs.
+    SGModRow *strategy = SGPageRow(@"Key strategy", ^UIViewController * { return SGRPlayerStemKeyPage(keys()); });
+    strategy.lacks = ^BOOL { return SGSingMashupPhase() == SGSingStemAlone; };
+    SGModRow *speed = SGSliderRow(@"Speed", nil, 0.8, 1.2, 0.01, ^double { return SGSingMashupSpeed(); }, ^(double value) { SGSingMashupSetSpeed(value); }, ^NSString *(double value) {
+        SGSingSongFacts facts = SGSingFactsOf(SGURIString(SGPlayerState().track.URI));
+        NSString *times = [NSString stringWithFormat:@"%.2fx", value];
+        return facts.bpm > 0 ? [NSString stringWithFormat:@"%@ · %@", bpmText(facts.bpm * SGSingMashupPace() / SGSingMashupSpeed() * value), times] : times;
+    });
     NSArray<SGModSection *> *sections = @[
         SGNotedSection(@"Transition", @[
             choice(@"Length", nil, SGKeyStemCross, 0, @[@"Short", @"Balanced", @"Full song", @"Off"], @[@1, @0, @2, @3]),
             choice(@"Next song starts", nil, SGKeyStemStart, 0, @[@"On its drop", @"At the beginning"], @[@0, @1]),
-        ], @"The next song's instruments come in one by one until the bar ends, and its beat drops there. Short plays about half a minute of each song, Balanced about a minute."),
+            SGPageRow(@"Suggested next", ^UIViewController * { return SGRPlayerStemNextPage(); }),
+        ], @"The next song's drums come in first, then its bass and its melody, and its voice as the bar ends. How long that takes is counted in bars, and is shorter for songs that go well together. Another length counts from the next song on."),
         SGNotedSection(@"Key", @[
-            choice(@"Match the other song", nil, SGKeyStemKey, 0, @[@"Camelot", @"Same key", @"Original", @"With speed"], @[@0, @1, @2, @3]),
+            keys(),
+            strategy,
         ], @"Only the other song is shifted; the voice of this one stays as it is. Camelot takes the nearest key that fits. With speed lets the pitch follow the tempo, like a record."),
+        SGNotedSection(@"Speed", @[speed], @"Faster or slower in the same key, until the stem mode is off."),
         SGNotedSection(@"On the beat", @[
             SGSwitchRow(@"Snap to the beat", @"Parts you hold, turn off or swap wait for the beat", SGKeyStemSnap),
             grid,
@@ -99,7 +113,7 @@ void SGRPlayerStemOptionsPresent(UIView *anchor) {
         SGNotedSection(@"Mashup", @[
             partRow(SGSingMixVocals), partRow(SGSingMixMelody), partRow(SGSingMixBass), partRow(SGSingMixDrums),
             choice(@"Changing the other song", nil, SGKeyStemFade, 0, @[@"Cut", @"Quick", @"Medium", @"Smooth", @"Full"], @[@4, @1, @0, @2, @3]),
-        ], @"Which song each part comes from, and how the song you swipe to takes over: at once, or over a beat, a bar, two bars or four."),
+        ], @"Which song each part comes from, and how fast one song takes another's place: at once, or over one bar, two, four or eight. The parts of a transition go by this too."),
         SGNotedSection(@"Now", @[
             SGStatRow(@"Tempo and key", ^NSString * { return factsText(); }),
         ], nil),

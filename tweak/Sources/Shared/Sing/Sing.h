@@ -219,7 +219,8 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 // Whether the player offers it at all: its button, the mic and the slider. On until switched off in the player's menu.
 #define SGKeyStemMode @"spotifyglass.sing.stem"
 // How a part changed by hand is taken up: at the next bar (0), at the next beat (1) or at once (2). How much of each song plays
-// before the next one takes over: balanced, a minute (0); short, half of one (1); nearly all of it (2); or all, with no way over (3).
+// before the next one takes over: balanced, a minute (0); short, half of one (1); nearly all of it (2); or all, with no way over (3). In bars,
+// and by how the two songs go together (SGSingWindow.h); another choice counts from the next song on.
 // And the other song's key: brought to the nearest that goes with this one's (0), to the same (1), left as it is (2), or let go with its
 // speed, as a record's (3).
 // Whether what is done by hand waits for the beat, on until switched off, and for which: the bar (0), the beat (1), half of one (3), a
@@ -227,7 +228,7 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 #define SGKeyStemSnap @"spotifyglass.sing.stem.snap"
 #define SGKeyStemRestore @"spotifyglass.sing.stem.restore"
 // The parts a mashup by hand has from the other song, a bit each in SGSingMixPart's order; and how another song takes that one's place
-// in it: over a bar (0), a beat (1), two bars (2), four (3), or at once (4).
+// in it: over two bars (0), one (1), four (2), eight (3), or at once (4). The parts of a way over by itself take as much of their time.
 #define SGKeyStemParts @"spotifyglass.sing.stem.parts"
 #define SGKeyStemFade @"spotifyglass.sing.stem.fade"
 // Where the next song is come into: where its beat and its chorus are (0), or at its beginning (1).
@@ -266,6 +267,20 @@ void SGSingMashupHurry(BOOL on);
 void SGSingMashupOver(NSString *uri);
 double SGSingMashupOverNear(NSString *uri);
 void SGSingMashupClips(NSArray<NSString *> *uris);
+// The fader between two songs that a hand mixed, from this one whole (-1) by way
+// of the mix (0) to the other whole (1), while there are two (Fades); and how fast all of it plays, 0.8 to 1.2, its key kept. All of them
+// are as they were again once the mode is off.
+BOOL SGSingMashupFades(void);
+double SGSingMashupFader(void);
+void SGSingMashupSetFader(double place);
+double SGSingMashupSpeed(void);
+void SGSingMashupSetSpeed(double speed);
+double SGSingMashupPace(void);      // how fast it is heard, that speed and the tempo two songs share together
+double SGSingMashupShifted(void);   // the semitones the other song is shifted by, with two
+// How well a song goes after the one that plays, 0 to 100 by its tempo and its key; -1 with neither known.
+int SGSingMashupMatch(NSString *uri);
+// Its tempo and key asked for, of a song nothing is known of; `done` where they are told. Main thread.
+void SGSingMashupLearn(NSString *uri, void (^done)(void));
 BOOL SGSingMashupCanCross(void);
 double SGSingMashupNear(void);   // how near it is to that, 0 to 1
 // What keeps it from going over, or from telling the four parts apart, in a few words: the models on their way, the heat. nil for nothing.

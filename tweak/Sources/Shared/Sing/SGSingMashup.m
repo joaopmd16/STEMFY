@@ -25,17 +25,17 @@
 #import "SGSingClip.h"
 #import "SGSingEngine.h"
 #import "SGSingMashup.h"
+#import "SGSingPass.h"
 #import "SGSingStart.h"
 #import "SGSingStretch.h"
 #import "SGSingTones.h"
+#import "SGSingWindow.h"
 
 static const double kEvery = 0.1;
 static const double kHeardIn = 4.4, kHeardMost = 29;        // seconds a beat is first heard in, and the most it is heard in
 static const double kHeardAgain = 20;                       // and with this many in, it is asked for afresh, once: the model costs seconds of the CPU
 static const double kSettles = 3;                           // seconds between looks at whether the loop is still on the beat
 static const double kSettledOver = 8;
-// The stretches, in seconds: how long, and how much of that the two songs share. Balanced, short, nearly all of it, and never.
-static const struct { double length, shared; } kStretch[] = {{58, 18}, {34, 12}, {0, 18}, {0, 0}};
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
 static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
 static const double kGetsSought = 1.8;                       // and this much sooner where it is to be sought in
@@ -43,11 +43,14 @@ static const double kLeastMash = 8;                         // seconds of a mash
 static const double kNamedAfter = 2;                       // seconds into this song's wait for the next one's lyrics
 static const double kSeekWithin = 3;                        // seconds that seek has to be carried out in
 static const double kMostSlid = 2.6;                        // semitones the next song may come in away from its own key and go back to it from
-static const double kLeastPace = 0.8, kMostPace = 1.25;     // how far the voice goes along with the beat of another song
+static const double kLeastPace = 0.8, kMostPace = 1.2;     // how far the voice goes along with the beat of another song
+static const double kWaitedFor = 18;                         // seconds of a song's clip that are told apart where it is waited for
 static const double kOpensWithin = 4;                       // seconds a song that was just begun may still be sought to its best part in
 static const double kJustBegun = 5;                         // seconds into it a song may be to count as that
 static const double kMostRide = 0.26;                        // of the tempo: the most a voice is taken along with, faster or slower
 static const double kEarly = 0.022;                         // a part goes over this much before its beat, as in the engine
+static const double kLeastWay = 11.4;                       // seconds of a way over at the least: the next song is asked for, sought in, and heard before its end
+static const double kMostAhead = 30;                         // seconds of this song read ahead at the most
 static const double kLeastAhead = 6.5;                      // of the song separated ahead before it may be left; the wait for the next one is longer, and its last bars go round over the rest of that
 static const double kLeastUnder = 2.5;                      // and before the next song's music may come in under its voice, which is then all of it that is heard
 static const double kRushed = 12;                           // seconds the two share where that is asked for now
@@ -157,6 +160,7 @@ static NSMutableDictionary<NSString *, id> *clips(void) {
 }
 static NSArray<NSString *> *sg_likely;                  // main's
 static BOOL sg_fetches;                                 // main's
+static NSString *sg_waitsFor;                           // main's: the song a mashup was asked for with
 static BOOL sg_frugal;                                  // main's: memory ran low, so only the next song's is kept, until the stem mode ends
 static NSString *sg_under;                              // asked for, here; nil for none
 static NSString *sg_likeliest;                          // here
@@ -189,8 +193,15 @@ static NSString *sg_goesTo;                             // the song the way over
 static double sg_overAt;                                // where the mashup by hand began, a position
 static double sg_aim;                                   // the bar the way over out of it is to begin at, 0 before one is picked
 static BOOL sg_late;                                    // past the mark with the way over still to begin: the bar waits there
-// Where songs are best come into, in seconds, by URI (SGSingStart.h); and the one that is coming: sought there once Spotify has it.
-static NSMutableDictionary<NSString *, NSNumber *> *sg_starts;
+// What is known of songs before they are heard, by URI (SGSingStart.h); and where the one that is coming is come into: sought there once
+// Spotify has it.
+static NSMutableDictionary<NSString *, SGSingOutline *> *sg_outlines;
+// The length chosen as this song began, which it keeps: another is the next song's. -1 for not taken up yet.
+static NSInteger sg_howKept = -1;
+// The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
+// over is made.
+static struct { BOOL known, song, clip, outline; NSInteger how; int looks; SGSingWindow window; } sg_window;
+static NSString *sg_windowFor;
 static double sg_startAt;
 static CFAbsoluteTime sg_soughtAt;
 // The lines of the song that plays, from where to where each is sung, in seconds of it: a way over ends between two.
@@ -199,21 +210,19 @@ static NSString *sg_linesOf;
 static unsigned sg_soughtFrom;
 static BOOL sg_cut;                                     // the way over is a cut, with no beat shared
 static unsigned sg_solo;             // the parts heard alone, 0 for all
+// By hand, main's: how loud each part is, how far the fader between two songs is, and how fast all of it goes.
+static float sg_volumes[kSGSingMashParts] = {1, 1, 1, 1};
+static double sg_fader, sg_speed = 1;
 static const double kByHand = 0.35;    // seconds a part given by hand takes
 static unsigned sg_mask;             // the parts asked for, here
 static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
 // How the parts go over by themselves: from how far of the way on each does, and over how much of it. Bars are told apart from those by
 // being 1 and more: that many before the end, and that many long.
 typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
-static const Way kWays[] = {
-    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest. The old song's bass is gone as the new one comes in, and a
-    // third of the way on the new one's drops, its drums with it, on one beat (sg_rests).
-    {{2, 0.36, 0, 0.36}, {2, 0.004, 0.004, 0.1}},      // the melody goes with the drop: for keys that do not go together
-    {{2, 0.36, 0, 0.05}, {2, 0.004, 0.004, 0.6}},      // the melody all along
-    {{2, 0.36, 0, 0}, {2, 0.004, 0.004, 0.36}},        // the melody first
-};
+// In SGSingMixPart's order, the vocals, the drums, the bass, the rest: as in a way over made in advance, the drums, the bass, the melody, and
+// the voice at the end.
+static const Way kWay = {{2, 0, 0.25, 0.5}, {2, 0.06, 0.004, 0.2}};
 static const float kHeadroom = 0.22f;
-static const double kDrops = 0.36;
 static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;
 static double sg_joins;              // where in the tail the new song was to come in
@@ -274,6 +283,7 @@ static void say(double progress, BOOL failed) {
         sg_next = next;
         sg_going = going;
         if (phase == SGSingStemAlone) sg_base = nil;
+        if (phase != SGSingStemOver || !sg_byHand) sg_fader = 0;
         tell();
     });
 }
@@ -307,23 +317,26 @@ SGSingSongFacts SGSingFactsOf(NSString *uri) {
     return (SGSingSongFacts){bpm.doubleValue, key.intValue};
 }
 
-static void keepFacts(void) {
-    if (!sg_uri) return;
-    double bpm = round(600 * sg_rate / sg_song.period) / 10;
-    NSDictionary *now = @{@"bpm": @(bpm), @"key": @(SGSingKeyOf(sg_song.notes))};
+// `heard`, from the song itself, rather than from its clip or from Spotify's analysis, which say nothing against that.
+static void keepFactsOf(NSString *uri, double bpm, int key, BOOL heard) {
+    if (!uri || bpm <= 0) return;
+    NSDictionary *now = @{@"bpm": @(round(10 * bpm) / 10), @"key": @(key)};
     NSDictionary *all;
     @synchronized (facts()) {
-        if ([facts()[sg_uri] isEqualToDictionary:now]) return;
+        if ((!heard && facts()[uri]) || [facts()[uri] isEqualToDictionary:now]) return;
         if (facts().count >= kSongsKept) [facts() removeObjectForKey:facts().allKeys.firstObject];
-        facts()[sg_uri] = now;
+        facts()[uri] = now;
         all = [facts() copy];
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [NSFileManager.defaultManager createDirectoryAtURL:factsFile().URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
         [all writeToURL:factsFile() error:nil];
     });
-    onMain(^{ tell(); });
+    if (heard) onMain(^{ tell(); });
 }
+
+static void keepFacts(void) { keepFactsOf(sg_uri, 60 * sg_rate / sg_song.period, SGSingKeyOf(sg_song.notes), YES); }
+static void keepTold(NSString *uri, double bpm, int key) { keepFactsOf(uri, bpm, key, NO); }
 
 NSString *SGSingKeyText(int key) {
     return key < 0 ? nil : [NSString stringWithFormat:@"%d%@", SGSingCamelot(key), key < 12 ? @"B" : @"A"];
@@ -599,7 +612,11 @@ void SGSingMashupLines(NSString *uri, NSArray<NSNumber *> *bounds) {
     dispatch_async(sg_queue, ^{ sg_lines = bounds, sg_linesOf = uri; });
 }
 
-BOOL SGSingMashupHolds(void) { return atomic_load(&sg_two) || sg_off || sg_solo; }
+static BOOL quiet(void) {
+    for (int p = 0; p < kSGSingMashParts; p++) if (sg_volumes[p] != 1) return YES;
+    return NO;
+}
+BOOL SGSingMashupHolds(void) { return atomic_load(&sg_two) || sg_off || sg_solo || quiet(); }
 void SGSingMashupMayHold(BOOL may) { atomic_store(&sg_may, may); }
 
 static void tellHold(SGSingEngine *engine) {
@@ -626,6 +643,7 @@ static void alone(void) {
     sg_aim = 0;
     sg_late = NO;
     setPaceIn(1, 3);
+    SGSingEngineSetFader(sg_engine, 0);
     SGSingEngineKeepTail(sg_engine, false);
     sg_hand = sg_hurry = NO;
     sg_kept_mix = -1;
@@ -649,8 +667,14 @@ static NSInteger kindOfMix(void) {
     // While the model is on its way (a minute after each install) there are no parts to go over with, and no mark to go by unused.
     if (!atomic_load(&sg_may) && sg_now == SGSingStemAlone && !sg_auto) return kNoMix;
     NSInteger how = setting(SGKeyStemCross);
-    return how < 0 || how > 3 ? 0 : how;
+    if (how < 0 || how > 3) how = 0;
+    // One song goes on to the next as it began to: another length counts from there on. Off, there is nothing to go on with.
+    if (sg_howKept < 0 || sg_howKept == kNoMix) sg_howKept = how;
+    return sg_howKept;
 }
+
+// Whether a song has a stretch of its own, rather than being played to its end.
+static BOOL stretched(NSInteger how) { return how == 0 || how == 1; }
 
 // A place in a stretch with its mark and its end at `mark` and `to`, in one that has them at `shownMark` and `shownTo`; -1 for no mark.
 static double onBar(double at, double mark, double to, double shownMark, double shownTo) {
@@ -661,25 +685,91 @@ static double onBar(double at, double mark, double to, double shownMark, double 
     return to > 0 ? at * shownTo / to : at;
 }
 
+static SGSingClip *clipOf(NSString *uri);
+static BOOL feltAtHalf(void);
+
+static NSString *nextOne(void) { return sg_goesTo ?: sg_under ?: sg_likeliest; }
+
+static SGSingPair pairNow(void) {
+    NSString *next = nextOne();
+    SGSingClip *clip = clipOf(next);
+    SGSingSongFacts mine = SGSingFactsOf(sg_uri), other = SGSingFactsOf(next);
+    SGSingPair pair = {mine.key, other.key, mine.bpm, other.bpm, false};
+    if (sg_song.known && sg_rate > 0) pair.key = SGSingKeyOf(sg_song.notes), pair.bpm = 60 * sg_rate / sg_song.period;
+    if (clip.heard) {
+        float notes[12];
+        SGSingTonesNotes(&clip->tones, notes);
+        pair.otherKey = SGSingKeyOf(notes), pair.otherBpm = 60 * kSGSingRate / clip->pulse.period;
+        keepFactsOf(next, pair.otherBpm, pair.otherKey, NO);
+    }
+    pair.half = pair.bpm > 150 && feltAtHalf();
+    return pair;
+}
+
+// The bars of this song's stretch: told again as more is known of the two songs, until the way over is made or near.
+static SGSingWindow windowNow(NSInteger how) {
+    NSString *next = nextOne();
+    const BOOL clip = clipOf(next).heard, outline = sg_outlines[sg_uri ?: @""] != nil, another = next != sg_windowFor && ![next isEqualToString:sg_windowFor];
+    const BOOL same = sg_window.known && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
+    const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
+    if (same || made) return sg_window.window;
+    const SGSingPair pair = pairNow();
+    const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay);
+    const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
+    sg_window.known = YES, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
+    sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
+    sg_windowFor = next;
+    if (news) {
+        sg_shown.known = NO;
+        if (sg_song.known) {
+            SGLog(@"stems: %d bars of this song and %d of the two: %.0f beats a minute%s in %@, the next one %.0f in %@, %d hours apart, so %.1f times as long", now.alone, now.shared, pair.bpm, pair.half ? ", felt at half," : "", SGSingKeyText(pair.key) ?: @"-",
+                  pair.otherBpm, SGSingKeyText(pair.otherKey) ?: @"-", SGSingHoursApart(pair.key, pair.otherKey), now.times);
+        }
+    }
+    return now;
+}
+
+// The end of a phrase near a position: phrases are counted from where the song's beat drops, or from its first bar, and one that a part of the
+// song ends with is worth a little more or less of it. -1 for none between the two bounds.
+static double phraseNear(double near, double soonest, double last, double bar, int bars) {
+    SGSingOutline *outline = sg_outlines[sg_uri ?: @""];
+    const double drops = positionAt(outline.drop), begins = positionAt(0), phrase = bars * bar;
+    const double first = sg_song.beat + (outline.drop > 0 ? round((drops - sg_song.beat) / bar) : ceil((begins - sg_song.beat) / bar - 0.05)) * bar;
+    double best = -1, least = INFINITY;
+    for (long k = lround(ceil((soonest - first) / phrase - 0.02)), to = lround(floor((last - first) / phrase + 0.02)); k <= to; k++) {
+        const double at = first + (double)k * phrase;
+        double cost = fabs(at - near) / bar;
+        for (NSNumber *section in outline.sections) if (fabs(positionAt(section.doubleValue) - at) < 0.8 * bar) cost -= 0.75 * bars;
+        if (cost < least) least = cost, best = at;
+    }
+    return best;
+}
+
 // Where the song that plays lets the next one in and is over, on its bars once they are known.
 static Plan planNow(void) {
     NSInteger how = kindOfMix();
+    const SGSingWindow window = windowNow(how);
+    const BOOL parts = stretched(how);
+    const double bpm = SGSingFactsOf(sg_uri).bpm, bar = 4 * (sg_song.known ? sg_song.period : 60 * sg_rate / (bpm > 0 ? bpm : 120));
     double last = positionAt(fmax(sg_clock.duration - kLeavesEnd, 0)), from = positionAt(sg_begins);
-    double end = kStretch[how].length > 0 ? fmin(from + (kStretch[how].length + sg_shown.more) * sg_rate, last) : last, shared = kStretch[how].shared * sg_rate;
-    Plan plan = {how != kNoMix, end - shared, end, last};
+    double end = parts ? fmin(from + (window.alone + window.shared) * bar + sg_shown.more * sg_rate, last) : last;
+    Plan plan = {how != kNoMix, end - window.shared * bar, end, last};
     if (!sg_song.known) return plan;
-    double bar = 4 * sg_song.period, bars = fmax(4, round(shared / bar));
-    plan.end = sg_song.beat + floor((end - sg_song.beat) / bar + 0.3) * bar;
-    plan.mark = plan.end - bars * bar;
-    if (sg_auto) plan.marks = YES, plan.mark = sg_fromRest, plan.end = sg_autoEnd;
+    if (sg_auto) {
+        plan.marks = YES, plan.mark = sg_fromRest, plan.end = sg_autoEnd;
+        return plan;
+    }
+    // It ends with a phrase, of the song or of what is left of it.
+    const double soonest = from + (window.shared + 2) * bar + sg_shown.more * sg_rate, phrase = phraseNear(end, soonest, last, bar, window.phrase);
+    plan.end = phrase > 0 && (!parts || fabs(phrase - end) <= 1.01 * window.phrase * bar) ? phrase : sg_song.beat + floor((end - sg_song.beat) / bar + 0.3) * bar;
+    plan.mark = plan.end - window.shared * bar;
     return plan;
 }
 
 // Where the next song is come into, in seconds of it: 0 but in a mix of songs' best parts, and where that is known.
 static double startNext(void) {
-    NSInteger how = kindOfMix();
-    NSString *next = sg_goesTo ?: sg_under ?: sg_likeliest;
-    return next && how != kNoMix && kStretch[how].length > 0 && setting(SGKeyStemStart) == 0 ? sg_starts[next].doubleValue : 0;
+    NSString *next = nextOne();
+    return next && stretched(kindOfMix()) && setting(SGKeyStemStart) == 0 ? sg_outlines[next].start : 0;
 }
 
 // The seconds before the end of this song's stretch the next one is asked for.
@@ -762,6 +852,7 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
     const double zero = bed->beat - tail->base.entry;   // the position of its first frame
     uint64_t first = MAX(at.base, at.played - MIN(at.played, (uint64_t)(0.2 * sg_rate)));
     if ((double)first < zero) first = (uint64_t)ceil(zero);
+    const double from0 = zero + bed->entry;             // and of its first beat
     const uint64_t spare = (uint64_t)(0.05 * sg_rate), ready = at.ready > spare ? at.ready - spare : 0, glides = (uint64_t)llround(bed->entry + SGSingBedPlace(&plan, plan.glide));
     const uint64_t goes = (uint64_t)fmax(0, zero + (double)glides), over = (uint64_t)(0.02 * sg_rate);
     sg_rides = sg_ride && sg_rideOf == tail.owner && ready >= goes && first + spare < goes;
@@ -788,27 +879,49 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
             }
             ends = MIN(begins + sg_rideFrames, frames);
         }
+        // A line that would be cut by the end is not begun, where that leaves no more than two bars without a voice.
+        if (sg_lines.count && [sg_linesOf isEqualToString:sg_uri]) {
+            const double end = SGSingBedBeat(&plan, (double)ends - bed->entry);
+            for (NSUInteger k = 0; k + 1 < sg_lines.count; k += 2) {
+                const double starts = (positionAt(sg_lines[k].doubleValue) - from0) / bed->period, stops = (positionAt(sg_lines[k + 1].doubleValue) - from0) / bed->period;
+                if (starts < end - 0.3 && stops > end + 0.3 && starts > end - 8 && starts > 1) ends = MIN(ends, (uint64_t)llround(bed->entry + SGSingBedPlace(&plan, starts) - 0.03 * sg_rate));
+            }
+        }
         leaveOff(voice, frames, (uint64_t)llround((double)first - zero), (uint64_t)llround(now - zero) + (uint64_t)(0.3 * sg_rate), ends, sg_rides ? plan.own * plan.rate / kSGSingRate : bed->period);
     }
-    // Its drums, its bass and its melody, down as the engine takes them down (mashGains).
-    const double early = kEarly * sg_rate, drums = zero + bed->entry + plan.turns[kSGSingMashDrums] * bed->period - early, bass = zero + bed->entry + plan.turns[kSGSingMashBass] * bed->period - early, melody = zero + bed->entry + plan.turns[kSGSingMashRest] * bed->period - early, fade = plan.fade * bed->period;
-    const double cuts = 0.018 * sg_rate;
-    const uint64_t gone = (uint64_t)fmax(0, ceil(fmax(melody + fade, fmax(bass, drums) + cuts))), until = MIN(gone, ready);
+    // Its drums, its bass and its melody, down as the engine takes them down (mashGains, closeParts).
+    const double early = kEarly * sg_rate, cuts = 0.018 * sg_rate;
+    double turns[kSGSingMashParts], fades[kSGSingMashParts], over0 = 0;
+    for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
+        turns[p] = from0 + bed->turns[p] * bed->period - early;
+        fades[p] = p == kSGSingMashRest ? fmax(cuts, plan.fades[p] * bed->period) : cuts;
+        over0 = fmax(over0, turns[p] + fades[p]);
+    }
+    const uint64_t gone = (uint64_t)fmax(0, ceil(over0)), until = MIN(gone, ready);
     const double cut = until < gone ? 0.4 * sg_rate : 0;
+    SGSingPass closing[2][2] = {{{0}}};
     for (uint64_t from = first; from < until;) {
         uint64_t count = MIN(until - from, 8192), to = (uint64_t)llround((double)from - zero);
         if (to + count > frames || !SGSingEngineCopy(sg_engine, at.generation, from, count, song, parts, sg_apart ? 3 : 1)) break;
         for (uint64_t i = 0; i < count; i++) {
             const double place = (double)(from + i);
-            float high = place <= melody ? 1 : cosf((float)(fmin(1, (place - melody) / fade) * M_PI_2)), low = place <= bass ? 1 : cosf((float)(fmin(1, (place - bass) / cuts) * M_PI_2)), hits = place <= drums ? 1 : cosf((float)(fmin(1, (place - drums) / cuts) * M_PI_2));
-            if (cut > 0) {
-                const float left = (float)fmin(1, ((double)until - place) / cut);
-                high *= left, low *= left, hits *= left;
+            float loud[kSGSingMashParts];
+            for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
+                loud[p] = place <= turns[p] ? 1 : cosf((float)(fmin(1, (place - turns[p]) / fades[p]) * M_PI_2));
+                if (cut > 0) loud[p] *= (float)fmin(1, ((double)until - place) / cut);
+            }
+            float in[2];
+            for (int k = 0; k < 2; k++) {
+                const int p = k ? kSGSingMashRest : kSGSingMashDrums;
+                const double closes = from0 + bed->closes[p] * bed->period, over = (bed->closed[p] - bed->closes[p]) * bed->period;
+                in[k] = over > 0 ? (float)fmax(0, fmin((place - closes) / (0.05 * sg_rate), 1)) : 0;
+                if (over > 0 && (i % 32 == 0)) for (int c = 0; c < 2; c++) SGSingPassSet(&closing[k][c], SGSingCorner(k == 0, (place - closes) / over), sg_rate);
             }
             for (int c = 0; c < 2; c++) {
-                float rest = song[c][i] - parts[0][c][i] - (sg_apart ? parts[1][c][i] + parts[2][c][i] : 0);
-                float all = voice[c][to + i] * (1.0f / kSGSingLoopScale) + high * rest + (sg_apart ? hits * parts[1][c][i] + low * parts[2][c][i] : 0);
-                voice[c][to + i] = packed(all);
+                float hits = sg_apart ? parts[1][c][i] : 0, low = sg_apart ? parts[2][c][i] : 0, rest = song[c][i] - parts[0][c][i] - hits - low;
+                hits += in[0] * (SGSingPassLow(&closing[0][c], hits) - hits);
+                rest += in[1] * (SGSingPassLow(&closing[1][c], rest) - rest);
+                voice[c][to + i] = packed(voice[c][to + i] * (1.0f / kSGSingLoopScale) + loud[kSGSingMashRest] * rest + loud[kSGSingMashDrums] * hits + loud[kSGSingMashBass] * low);
             }
         }
         from += count;
@@ -910,6 +1023,8 @@ static void meet(void) {
         last->base.from = sg_song.start;
         last->base.generation = sg_song.generation;
         memset(last->base.turns, 0, sizeof last->base.turns);
+        memset(last->base.closes, 0, sizeof last->base.closes);
+        memset(last->base.closed, 0, sizeof last->base.closed);
         last->base.alone = fabs(sg_bedPlan.shift) >= 0.3;
         keep(last);
         sg_loop = last;
@@ -1011,15 +1126,12 @@ static void meet(void) {
         setMask(openWay(), 4);
         for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) SGSingEngineSetMashFade(sg_engine, p, p == kSGSingMashBass ? 0.05 : 3 * sg_song.period / sg_rate);
     } else {
-        // Two melodies are only left to run into each other where they are in keys that go together.
-        BOOL agree = SGSingFactsAgree(SGSingFactsOf(sg_leftUri), SGSingFactsOf(sg_uri)) || SGSingKeysAgree(SGSingKeyOf(sg_tailNotes), SGSingKeyOf(sg_song.notes));
-        int way = agree ? (int)arc4random_uniform(3) : 0;
-        sg_way = kWays[way];
+        sg_way = kWay;
         // The instruments are one where the model does not tell them apart.
         if (!sg_apart) for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) sg_way.from[p] = 0, sg_way.over[p] = 0.6;
-        sg_rests = sg_apart ? kB : 0;
+        sg_rests = 0;
         setMask(openWay(), 4);
-        SGLog(@"stems: goes over with the melody %@", way == 0 ? @"at the drop" : way == 1 ? @"all along" : @"first");
+        SGLog(@"stems: goes over with this song's own last bars: the drums, the bass, the melody, and then the voice");
     }
     SGSingEngineSetSteps(sg_engine, steps, (unsigned)made);
     SGLog(@"stems: from %.1f beats a minute to %.1f in %d steps, %+d semitones, made in %.0f ms", 60 * sg_rate / own, 60 * sg_rate / sg_song.period, made, shift,
@@ -1065,6 +1177,15 @@ static BOOL patternOf(float (^at)(uint64_t), uint64_t frames, double beat, doubl
         for (int k = 0; k < 16; k++) into[16 * b + k] = size > 0 ? (float)((sums[b][k] - mean) / sqrt(size)) : 0;
     }
     return YES;
+}
+
+// Whether a fast song is felt at half its beats, as most over 150 a minute are: its snare falls on the third of four, not on the second and
+// the fourth.
+static BOOL feltAtHalf(void) {
+    float hits[32];
+    const float *rest = sg_rest;
+    if (!sg_song.known || !rest || !patternOf(^float(uint64_t i) { return rest[i]; }, sg_song.heard, sg_song.beat - (double)sg_song.from, sg_song.period, sg_rate, hits)) return YES;
+    return fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f;
 }
 
 // The beats the clip's bar is turned by, 0 to 3, for its kick and snare to fall where this song's own do: the voice was sung to those.
@@ -1225,7 +1346,7 @@ static double pacedBy(void) {
 }
 
 static void setPaceIn(double to, double seconds) {
-    SGSingEngineSetPaceTo(sg_engine, to, fabs(to - SGSingEnginePace(sg_engine)) / fmax(seconds, 0.5));
+    SGSingEngineSetPaceTo(sg_engine, to, fabs(to - SGSingEngineOwnPace(sg_engine)) / fmax(seconds, 0.5));
 }
 
 // The way over that many bars long, made and kept until it begins. `phase`, the beat of the loop it goes on from where that is heard
@@ -1241,7 +1362,10 @@ static void makeBed(int bars, int phase, BOOL soon) {
     plan.phase = MAX(0, phase);
     // Within a few semitones the next song comes in in the key that goes with this one, and goes back to its own while it plays.
     plan.slides = fabs(plan.shift) > 0.04 && fabs(plan.shift) <= kMostSlid && SGSingEngineGlides(sg_engine);
-    SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0]);
+    // Of the quarter of the way a part has, what it takes to go over: half, unless another speed is set.
+    static const double kShare[] = {0.5, 0.25, 0.75, 1, 0};
+    const NSInteger speed = setting(SGKeyStemFade);
+    SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0], kShare[speed < 0 || speed > 4 ? 0 : speed]);
     sg_bedMaking = YES;
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     // With seconds to go it is made without a hurry, off the cores the sound is rendered on.
@@ -1260,8 +1384,8 @@ static void makeBed(int bars, int phase, BOOL soon) {
             sg_bed = bed;
             sg_bedPlan = plan;
             sg_bedBars = bars;
-            SGLog(@"stems: the way to the next song is made, %d bars%@, its bass after %d and its drums after %d, to its own tempo from beat %d on, %+.2f semitones %@, in %.0f ms", bars,
-                  plan.on ? @" out of the mashup" : @"", plan.turns[kSGSingMashBass] / 4, plan.turns[kSGSingMashDrums] / 4, plan.glide, plan.shift, plan.slides ? @"which that song goes back from as it plays" : @"up to its end",
+            SGLog(@"stems: the way to the next song is made, %d bars%@, its drums over %d beats, its bass after %d bars and its melody after %d, to its own tempo from beat %d on, %+.2f semitones %@, in %.0f ms", bars,
+                  plan.on ? @" out of the mashup" : @"", plan.fades[kSGSingMashDrums], plan.turns[kSGSingMashBass] / 4, plan.turns[kSGSingMashRest] / 4, plan.glide, plan.shift, plan.slides ? @"which that song goes back from as it plays" : @"up to its end",
                   (CFAbsoluteTimeGetCurrent() - began) * 1000);
         });
     });
@@ -1291,27 +1415,29 @@ static void goOver(double from, const char *why) {
     sg_rideOf = nil;
     sg_rides = NO;
     sg_paced = 0;
+    SGSingEngineSetFader(sg_engine, 0);
     NSString *to = sg_goesTo;
     onMain(^{
         sg_going = to;
         sg_byHand = NO;
+        sg_fader = 0;
         tell();
     });
     atomic_store(&sg_rush, false);
     atomic_store(&sg_two, true);
     tellHold(sg_engine);
     SGSingEngineSetMashOff(sg_engine, 0);
-    // Each part of this song goes as the next one's has its turn (SGSingBase's turns): the drums and the bass on that beat, the melody over some bars.
+    // Each part of this song goes as the next one's has its turn (SGSingBase's turns): the drums' kick and the bass on that beat, the melody over some bars.
     SGSingEngineSetMashFade(sg_engine, kSGSingMashVocals, 0.1);
-    SGSingEngineSetMashFade(sg_engine, kSGSingMashRest, sg_bedPlan.fade * sg_bedPlan.period / sg_rate);
+    SGSingEngineSetMashFade(sg_engine, kSGSingMashRest, fmax(0.02, sg_bedPlan.fades[kSGSingMashRest] * sg_bedPlan.period / sg_rate));
     SGSingEngineSetMashFade(sg_engine, kSGSingMashDrums, 0.018);
     SGSingEngineSetMashFade(sg_engine, kSGSingMashBass, 0.018);
     sg_rests = 0;
     SGSingEngineSetBase(sg_engine, &bed->base);
     setMask(kD | kB | kR, 4);
     double beat = sg_song.period / sg_rate;
-    SGLog(@"stems: %s, %@, its bass %.1f s on, its drums after %.1f s, and its beat drops after %.1f s", why, out ? @"the mashup goes over to the song under it" : @"the next song's melody comes in", sg_bedPlan.turns[kSGSingMashBass] * beat,
-          sg_bedPlan.turns[kSGSingMashDrums] * beat, (sg_autoEnd - from) / sg_rate);
+    SGLog(@"stems: %s, %@, its bass %.1f s on, its melody after %.1f s, and its beat drops after %.1f s", why, out ? @"the mashup goes over to the song under it" : @"the next song's drums come in", sg_bedPlan.turns[kSGSingMashBass] * beat,
+          sg_bedPlan.turns[kSGSingMashRest] * beat, (sg_autoEnd - from) / sg_rate);
 }
 
 // Which of its parts had their turn, by the beat of it that is heard.
@@ -1321,9 +1447,9 @@ static void countTurns(double beat) {
     const SGSingBedPlan *plan = &sg_bedPlan;
     if (beat >= 0 && sg_paced < 1) sg_paced = 1, setPaceIn(pacedBy(), fmax(4, plan->glide * plan->period / sg_rate - 1));
     if (beat >= plan->glide && sg_paced < 2) sg_paced = 2, setPaceIn(1, (SGSingBedPlace(plan, plan->join) - SGSingBedPlace(plan, plan->glide)) / sg_rate - 0.2);
-    if (beat >= 0.4 * sg_bedPlan.fade - 0.05) sg_turned |= kR;
-    if (beat >= sg_bedPlan.turns[kSGSingMashBass]) sg_turned |= kB;
-    if (beat >= sg_bedPlan.turns[kSGSingMashDrums]) sg_turned |= kD;
+    static const unsigned kBits[] = {kD, kB, kR};
+    static const int kParts[] = {kSGSingMashDrums, kSGSingMashBass, kSGSingMashRest};
+    for (int k = 0; k < 3; k++) if (beat >= plan->turns[kParts[k]] + 0.5 * plan->fades[kParts[k]] - 0.05) sg_turned |= kBits[k];
     if (beat >= (sg_rides ? sg_bedPlan.join : sg_bedPlan.glide) - 0.5 && sg_now == SGSingStemCrossing) sg_turned |= kV;
 }
 
@@ -1432,7 +1558,7 @@ static void under(SGSingEnginePlace at) {
         sg_aim = 0;
         if (!first) {
             // Another song under the same voice: on the next bar, over as many beats as was asked for.
-            static const double kOver[] = {4, 1, 8, 16, 0.05};
+            static const double kOver[] = {8, 4, 16, 32, 0.05};   // beats
             NSInteger how = setting(SGKeyStemFade);
             const double bar = 4 * sg_song.period;
             sg_underLoop->base.from = (uint64_t)fmax(0, sg_song.beat + ceil(((double)at.played + 0.05 * sg_rate - sg_song.beat) / bar) * bar);
@@ -1563,10 +1689,8 @@ static void mix(SGSingEnginePlace at) {
         // Each at the bar that follows; by hand, only the end is the way's: whatever is left of the old song goes in its last bars.
         unsigned mask = sg_mask;
         for (int p = 0; p < kSGSingMashParts; p++) if (way >= (sg_hand ? startOf(kSGSingMashVocals) : startOf(p))) mask &= ~(1u << p);
-        BOOL drops = sg_rests && (sg_hand || way >= kDrops);
-        if (drops) sg_rests = 0;
-        if (mask != sg_mask || drops) {
-            if (sg_hand && mask != sg_mask) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
+        if (mask != sg_mask) {
+            if (sg_hand) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
             setMask(mask, 4);
         }
     }
@@ -1576,26 +1700,6 @@ static void mix(SGSingEnginePlace at) {
     SGLog(@"stems: the next song is alone");
     alone();
     sg_begins = sg_clock.known && sg_clock.generation == at.generation ? fmax(0, secondsAt((double)at.played)) : 0;
-}
-
-// About as many bars as asked for from a position on, for the way over to end where no line of the song is cut.
-static int barsToBreath(double from, double bar, int bars, int room) {
-    if (!sg_lines.count || ![sg_linesOf isEqualToString:sg_uri]) return bars;
-    static const int kOff[] = {0, 1, -1, 2, -2};
-    int best = bars;
-    double least = INFINITY;
-    for (int i = 0; i < 5; i++) {
-        const int some = bars + kOff[i];
-        if (kOff[i] && (some < 4 || some > room || some * bar <= (readyIn() + 0.8) * sg_rate)) continue;
-        const double at = secondsAt(from + some * bar);
-        double cost = 0.2 * abs(kOff[i]);
-        for (NSUInteger k = 0; k + 1 < sg_lines.count; k += 2) {
-            const double begins = sg_lines[k].doubleValue, ends = sg_lines[k + 1].doubleValue;
-            if (begins < at - 0.15 && ends > at + 0.15) cost += 1 + 0.3 * fmin(ends - at, 2);
-        }
-        if (cost < least) least = cost, best = some;
-    }
-    return best;
 }
 
 // The bar as the player draws it, and how far ahead the engine is to be; and the time for the next song, once.
@@ -1631,10 +1735,13 @@ static void keepTime(SGSingEnginePlace at) {
         bar.known = YES;
         if (!sg_shown.known || sg_shown.how != how || fabs(sg_shown.begins - sg_begins) > 0.01 || fabs(sg_shown.duration - sg_clock.duration) > 0.5) {
             // From nothing ahead (the first song, one sought in) the mark waits for what the way over takes, rather than go by unused.
-            double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, first = fmax(0, kFullAhead - ahead) / kFills + kGetsReady;
-            double more = kStretch[how].length > 0 ? fmax(0, first - (kStretch[how].length - kStretch[how].shared)) : 0;
-            double last = fmax(1, sg_clock.duration - kLeavesEnd - sg_begins), ends = kStretch[how].length > 0 ? fmin(kStretch[how].length + more, last) : last;
-            sg_shown = (__typeof__(sg_shown)){YES, how, sg_begins, sg_clock.duration, plan.marks && ends - kStretch[how].shared > 1 ? ends - kStretch[how].shared : -1, ends, more};
+            const double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, soonest = fmax(0, heard - sg_begins) + fmax(0, kFullAhead - ahead) / kFills + kGetsReady;
+            const double alone = windowNow(how).alone * 4 * (sg_song.known ? sg_song.period / sg_rate : 0.5);
+            sg_shown.more = sg_auto || !stretched(how) ? 0 : fmax(0, soonest - alone);
+            plan = planNow();
+            const double mark = secondsAt(plan.mark) - sg_begins, ends = fmax(1, secondsAt(plan.end) - sg_begins);
+            sg_shown.known = YES, sg_shown.how = how, sg_shown.begins = sg_begins, sg_shown.duration = sg_clock.duration;
+            sg_shown.mark = plan.marks && mark > 1 ? mark : -1, sg_shown.to = ends;
             plan = planNow();
         }
         to = secondsAt(plan.end) - sg_begins;
@@ -1644,10 +1751,10 @@ static void keepTime(SGSingEnginePlace at) {
         bar.at = onBar(heard - sg_begins, mark, to, bar.mark, bar.to);
         // Past the mark with the next song's music still on its way, or a mashup only just begun: it waits at the mark for the way over.
         const BOOL waits = sg_under || blends() || SGSingMashupOverNear(sg_likeliest) >= 0.1;
-        sg_late = bar.mark > 0 && plan.marks && !sg_asked && (sg_auto ? sg_late : waits && (double)at.played >= plan.mark && kStretch[how].length > 0);
+        sg_late = bar.mark > 0 && plan.marks && !sg_asked && (sg_auto ? sg_late : waits && (double)at.played >= plan.mark && stretched(how));
         if (sg_late) bar.at = sg_auto ? fmax(bar.at, bar.mark) : bar.mark;
         // To the end of the stretch and a window more, but never into the song Spotify has after this one.
-        double ahead = fmin(fmax(plan.end + 2.5 * sg_rate, at.played + 28 * sg_rate), plan.last + 4 * sg_rate) - at.played;
+        double ahead = fmin(at.played + fmin(kMostAhead * sg_rate, fmax(plan.end + 2.5 * sg_rate - at.played, 28 * sg_rate)), plan.last + 4 * sg_rate) - at.played;
         SGSingEngineSetMashLead(sg_engine, ahead / sg_rate);
         const double barOf = 4 * sg_song.period, now = (double)at.played;
         const BOOL mash = mashed();
@@ -1674,11 +1781,13 @@ static void keepTime(SGSingEnginePlace at) {
                 phase = (int)(llround((from - sg_loop->base.beat) / sg_loop->base.period) % beats);
                 if (phase < 0) phase += beats;
             }
-            int bars = (int)round((plan.end - plan.mark) / barOf), room = (int)floor((plan.last - from) / barOf);
-            if (own) bars = (int)ceil(kRushed * sg_rate / barOf);
-            bars = MIN(MAX(bars, 3), room);
-            if (sg_bed && abs(sg_bedBars - bars) <= 2 && sg_bedBars <= room) bars = sg_bedBars;
-            else if (!sg_bedMaking) bars = barsToBreath(from, barOf, bars, room);
+            const int least = (int)ceil((readyIn() + 0.9) * sg_rate / barOf), room = (int)floor((plan.last - from) / barOf + 0.02);
+            int bars = (int)round((plan.end - from) / barOf);
+            if (rush) bars = (int)ceil(kRushed * sg_rate / barOf);
+            // Late, it ends where it was to all the same, where that is not too near by now; or with the phrase after that.
+            for (const int phrase = windowNow(how).phrase; own && !rush && bars < MAX(4, least);) bars += phrase;
+            bars = MIN(MAX(bars, MAX(3, least)), room);
+            if (sg_bed && abs(sg_bedBars - bars) <= (rush ? 2 : 1) && sg_bedBars <= room) bars = sg_bedBars;
             if (bars >= 3 && bars * barOf > (readyIn() + 0.8) * sg_rate) {
                 if (!sg_bed || sg_bedBars != bars || (mash ? !sg_bedPlan.on || sg_bedPlan.phase != phase : sg_bedPlan.on)) {
                     makeBed(bars, phase, from - now < 4 * sg_rate);
@@ -1698,7 +1807,7 @@ static void keepTime(SGSingEnginePlace at) {
         // The next song asked for ahead of where the two part. With none of its music to be had it is that song itself that comes in at the
         // mark; while its music is on its way that is waited for, to the end and a little past it.
         NSString *goes = sg_goesTo ?: (mash ? sg_under : nil);
-        double near = SGSingMashupOverNear(goes ?: sg_likeliest), until = kStretch[how].length > 0 ? plan.end + (near >= 0.1 ? kComes : 0) * sg_rate : plan.end - (kGetsReady + 3) * sg_rate;
+        double near = SGSingMashupOverNear(goes ?: sg_likeliest), until = stretched(how) ? plan.end + (near >= 0.1 ? kComes : 0) * sg_rate : plan.end - (kGetsReady + 3) * sg_rate;
         double asks = sg_auto ? sg_autoEnd - readyIn() * sg_rate : near < 0 ? fmin(plan.mark - kGetsReady * sg_rate, plan.end - (kGetsReady + 3) * sg_rate) : until;
         const char *why = NULL;
         if (may && !rush && atomic_load(&sg_canCross) && now > asks) {
@@ -1709,7 +1818,7 @@ static void keepTime(SGSingEnginePlace at) {
             why = "the song ends in a mashup";
         } else if (sg_auto && !sg_asked && now > sg_autoEnd + barOf) {
             why = "too little of its voice is separated";
-        } else if (plan.marks && !sg_auto && !sg_asked && !sg_under && sg_now == SGSingStemAlone && kStretch[how].length > 0 && now > until) {
+        } else if (plan.marks && !sg_auto && !sg_asked && !sg_under && sg_now == SGSingStemAlone && stretched(how) && now > until) {
             // Whatever kept the two from going together, the bar's end is the next song's.
             why = !sg_song.known ? "no beat is heard" : !blends() ? "none of the next song's music is in hand" : "too little is separated ahead";
         }
@@ -1814,6 +1923,8 @@ static void letGo(void) {
     if (sg_engine) {
         alone();
         SGSingEngineSetMash(sg_engine, false);
+        SGSingEngineSetSpeed(sg_engine, 1);
+        for (int p = 0; p < kSGSingMashParts; p++) SGSingEngineSetMashVolume(sg_engine, p, 1);
         SGSingEngineSetAside(sg_engine, nil);
     }
     sg_underLoop = sg_bed = nil;
@@ -1845,6 +1956,8 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
     sg_mixes = engine;
     sg_parts = sg_off = sg_next = 0;
     sg_solo = 0;
+    sg_fader = 0, sg_speed = 1;
+    for (int p = 0; p < kSGSingMashParts; p++) sg_volumes[p] = 1;
     sg_playing = track;
     sg_base = nil;
     SGSingEngineSetMashSolo(engine, -1);
@@ -1855,6 +1968,8 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
         sg_engine = engine;
         sg_rate = SGSingEngineRate(engine);
         sg_uri = track;
+        sg_howKept = -1;
+        sg_window.known = NO;
         sg_apart = apart;
         sg_moved = CFAbsoluteTimeGetCurrent();
         sg_begins = -1;   // from where it is, at the clock's first word
@@ -1968,14 +2083,15 @@ BOOL SGSingMashupLeave(SGSingLeave how) {
     return left;
 }
 
-static NSMutableDictionary<NSString *, NSNumber *> *sg_opensAt;   // main's: where songs are best begun, by URI; 0 for their beginning
+static NSMutableDictionary<NSString *, SGSingOutline *> *sg_known;   // main's copy of sg_outlines
 
-static void keepStart(NSString *uri, double start, double opens) {
-    if (!sg_opensAt || sg_opensAt.count > 200) sg_opensAt = [NSMutableDictionary dictionary];
-    sg_opensAt[uri] = @(opens);
+static void keepOutline(NSString *uri, SGSingOutline *outline) {
+    if (!sg_known || sg_known.count > 200) sg_known = [NSMutableDictionary dictionary];
+    sg_known[uri] = outline;
+    if (outline.bpm > 0) keepTold(uri, outline.bpm, outline.key);
     dispatch_async(sg_queue, ^{
-        if (!sg_starts || sg_starts.count > 200) sg_starts = [NSMutableDictionary dictionary];
-        sg_starts[uri] = @(start);
+        if (!sg_outlines || sg_outlines.count > 200) sg_outlines = [NSMutableDictionary dictionary];
+        sg_outlines[uri] = outline;
     });
 }
 
@@ -1985,7 +2101,7 @@ static BOOL opensNow(void) { return sg_phase == SGSingStemAlone || sg_phase == S
 
 static void openSong(NSString *track) {
     NSInteger how = setting(SGKeyStemCross);
-    if (!track || !opensNow() || kStretch[how < 0 || how > 3 ? 0 : how].length <= 0 || setting(SGKeyStemStart) != 0) return;
+    if (!track || !opensNow() || !stretched(how) || setting(SGKeyStemStart) != 0) return;
     const CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     const NSUInteger run = sg_run;
     __block BOOL gone = NO;
@@ -1999,14 +2115,14 @@ static void openSong(NSString *track) {
             sg_opensBy = CFAbsoluteTimeGetCurrent() + kOpensWithin;
         });
     };
-    NSNumber *known = sg_opensAt[track];
+    SGSingOutline *known = sg_known[track];
     if (known) {
-        go(known.doubleValue);
+        go(known.opens);
         return;
     }
-    SGSingFindStart(track, ^(double start, double opens) {
-        keepStart(track, start, opens);
-        go(opens);
+    SGSingFindStart(track, ^(SGSingOutline *outline) {
+        keepOutline(track, outline);
+        go(outline.opens);
     });
 }
 
@@ -2015,6 +2131,7 @@ void SGSingMashupSongBegan(uint64_t position, double seconds, NSString *track) {
     sg_playing = track;
     if (sg_phase == SGSingStemAlone && sg_off) sg_off = 0, tellHold(sg_mixes);
     dispatch_async(sg_queue, ^{
+        if (![sg_uri isEqualToString:track]) sg_howKept = -1, sg_window.known = NO;
         sg_uri = track;
         sg_under = nil;
         sg_opens = 0;
@@ -2042,7 +2159,7 @@ static void fetchNext(void) {
     NSString *uri = nil;
     @synchronized (clips()) {
         for (NSString *likely in sg_likely) if (!uri && !clips()[likely]) uri = likely;
-        // The three likeliest at most: each is some 17 MB.
+        // The three likeliest at most: each is some 25 MB.
         for (NSString *kept in clips().allKeys) if (![sg_likely containsObject:kept] && ![kept isEqualToString:sg_base] && ![kept isEqualToString:sg_playing]) [clips() removeObjectForKey:kept];
     }
     if (!uri) return;
@@ -2068,6 +2185,8 @@ static void fetchNext(void) {
                 over();
                 return;
             }
+            // With a finger waiting for it, as much as makes a loop; else as much as there is, for a longer one.
+            if ([uri isEqualToString:sg_waitsFor] || atomic_load(&sg_rush)) [clip keepTo:kWaitedFor];
             [clip separateOn:sg_mixes done:^{
                 dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                     if (!clip.failed) [clip hear];
@@ -2086,7 +2205,7 @@ static void findStart(NSString *uri) {
         if (sg_state == SGSingMashupOff || ![sg_likely.firstObject isEqualToString:uri] || [found containsObject:uri]) return;
         if (!found || found.count > 200) found = [NSMutableSet set];
         [found addObject:uri];
-        SGSingFindStart(uri, ^(double start, double opens) { keepStart(uri, start, opens); });
+        SGSingFindStart(uri, ^(SGSingOutline *outline) { keepOutline(uri, outline); });
     });
 }
 
@@ -2127,6 +2246,7 @@ double SGSingMashupOverNear(NSString *uri) {
 
 void SGSingMashupOver(NSString *uri) {
     if (sg_state == SGSingMashupOff || !sg_queue) return;
+    sg_waitsFor = uri;
     if (uri && ![sg_likely containsObject:uri]) SGSingMashupClips(@[uri]);
     dispatch_async(sg_queue, ^{
         if (sg_auto && uri && [uri isEqualToString:sg_goesTo]) return;   // on the way to it already
@@ -2218,6 +2338,57 @@ void SGSingMashupSetPartOn(SGSingMixPart part, BOOL on) {
     SGSingEngineSetMashOff(sg_mixes, sg_off);
     tellHold(sg_mixes);
     tell();
+}
+
+float SGSingMashupVolume(SGSingMixPart part) { return sg_volumes[part]; }
+
+void SGSingMashupSetVolume(SGSingMixPart part, float volume) {
+    if (!sg_mixes || !SGSingMashupHasPart(part)) return;
+    volume = fmaxf(0, fminf(volume, 1));
+    // What the model does not tell apart is in the melody, and as loud as that.
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        if (p != (int)part && (sg_fourParts || part != SGSingMixMelody || p == kSGSingMashVocals)) continue;
+        sg_volumes[p] = volume;
+        SGSingEngineSetMashVolume(sg_mixes, p, volume);
+    }
+    tellHold(sg_mixes);
+}
+
+BOOL SGSingMashupFades(void) { return sg_mixes && sg_phase == SGSingStemOver && sg_byHand; }
+double SGSingMashupFader(void) { return SGSingMashupFades() ? sg_fader : 0; }
+
+void SGSingMashupSetFader(double place) {
+    if (!SGSingMashupFades()) return;
+    sg_fader = fmax(-1, fmin(place, 1));
+    SGSingEngineSetFader(sg_mixes, (float)sg_fader);
+}
+
+double SGSingMashupSpeed(void) { return sg_speed; }
+
+void SGSingMashupSetSpeed(double speed) {
+    if (!sg_mixes || !SGSingEngineGlides(sg_mixes)) return;
+    sg_speed = fmax(0.8, fmin(speed, 1.2));
+    SGSingEngineSetSpeed(sg_mixes, sg_speed);
+}
+
+double SGSingMashupPace(void) { return sg_mixes && sg_state != SGSingMashupOff ? SGSingEnginePace(sg_mixes) : 1; }
+
+double SGSingMashupShifted(void) {
+    __block double by = 0;
+    if (sg_queue && (sg_phase == SGSingStemOver || sg_phase == SGSingStemCrossing)) dispatch_sync(sg_queue, ^{ by = sg_underPlan.shift; });
+    return by;
+}
+
+int SGSingMashupMatch(NSString *uri) {
+    const SGSingSongFacts mine = SGSingFactsOf(sg_playing), other = SGSingFactsOf(uri);
+    return SGSingMatch((SGSingPair){mine.key, other.key, mine.bpm, other.bpm, false});
+}
+
+void SGSingMashupLearn(NSString *uri, void (^done)(void)) {
+    SGSingFindFacts(uri, ^(double bpm, int key) {
+        keepTold(uri, bpm, key);
+        done();
+    });
 }
 
 void SGSingMashupHearSong(NSInteger which) {

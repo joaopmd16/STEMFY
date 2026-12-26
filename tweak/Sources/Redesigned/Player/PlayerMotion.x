@@ -186,6 +186,7 @@ static UIColor *footColor(CGImageRef poster) {
     UIVisualEffectView *_seamBlur;
     CGFloat _aspect;
     BOOL _timing;   // the give-up's count is running
+    BOOL _bare;     // nothing but the clip shows, and the names at the screen's foot
     UIImage *_cover;   // the still cover, nil for a clip
 }
 
@@ -295,6 +296,10 @@ static UIBlurEffect *blurEffect(void) {
     // Whole again by where the seam's blur starts, so over the title and the controls below it.
     CGFloat topEnd = MIN(screen * kDimTop, blurFrom), rampFrom = MAX(topEnd, blurFrom - kBlurRamp);
     _dim.locations = @[@0, at(topEnd), at(MIN(topEnd + kDimFade, rampFrom)), at(rampFrom), at(blurFrom)];
+    // Alone on the screen, a clip as tall as that is whole to its foot, and dark only under the names.
+    const BOOL whole = _bare && height >= screen;
+    if (_bare) _dim.locations = @[@0, @0, @0, at(screen * 0.84), at(screen * 1.04)];
+    _clipMask.locations = whole ? @[@0, @1, @1] : @[@0, @(kFootFrom), @1];
     _seamMask.frame = bounds;
     _seamMask.locations = @[at(blurFrom), at(blurFrom + kBlurRamp)];
     [CATransaction commit];
@@ -434,7 +439,7 @@ static CGImageRef headOf(CGImageRef cover) CF_RETURNS_RETAINED {
     _picture.alpha = 0;
     void (^apply)(void) = ^{
         self->_picture.alpha = self->_cover && self->_lyricsUp ? 0 : 1;
-        if (!self->_cover) self->_seamBlur.effect = blurEffect();
+        if (!self->_cover && !self->_bare) self->_seamBlur.effect = blurEffect();
     };
     if (animated) {
         SGRAnimate(SGRMotionFade, apply, ^(BOOL finished) {
@@ -444,6 +449,23 @@ static CGImageRef headOf(CGImageRef cover) CF_RETURNS_RETAINED {
         apply();
         done();
     }
+}
+
+- (void)setBare:(BOOL)bare animated:(BOOL)animated {
+    if (bare == _bare) return;
+    _bare = bare;
+    if (_cover) return;
+    if (animated) {
+        CATransition *fade = [CATransition animation];
+        fade.type = kCATransitionFade;
+        fade.duration = SGRCrossfade;
+        [_dim addAnimation:fade forKey:@"bare"];
+    }
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+    void (^apply)(void) = ^{ self->_seamBlur.effect = bare ? nil : blurEffect(); };
+    if (animated) SGRAnimate(SGRMotionFade, apply, nil);
+    else apply();
 }
 
 - (void)disappear:(void (^)(void))done {
@@ -551,6 +573,7 @@ static CGImageRef headOf(CGImageRef cover) CF_RETURNS_RETAINED {
 @end
 
 static SGRPlayerMotionView *sg_motion;
+static BOOL sg_bare;   // SGRPlayerMotionSetBare
 static NSString *sg_track;
 static NSString *sg_shown;   // the track sg_motion is the clip or the cover of
 static BOOL sg_walking;   // a clip may play for sg_track
@@ -677,6 +700,11 @@ void SGRPlayerMotionFieldLaidOut(void) {
 void SGRPlayerMotionCoverLaidOut(void) {
     if (sg_motion.still) layOut();   // the first cover to lay out says where the title is
     setCoverShown(sg_motion == nil, NO);
+}
+
+void SGRPlayerMotionSetBare(BOOL bare, BOOL animated) {
+    sg_bare = bare;
+    [sg_motion setBare:bare animated:animated];
 }
 
 BOOL SGRPlayerMotionShowing(void) {
@@ -883,6 +911,7 @@ static void show(NSString *track, NSURL *file) {
             SGLog(@"redesign player: animated artwork %@ drew nothing in %.0f s, given up", file.lastPathComponent, kGiveUp);
             rest();
         };
+        [sg_motion setBare:sg_bare animated:NO];
         [sg_motion playFile:file poster:poster];
         sg_motionFile = file;
         sg_motionPoster = poster;

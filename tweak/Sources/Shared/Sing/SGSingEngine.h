@@ -131,9 +131,10 @@ typedef struct {
     double entry;     // the frame of the loop that is heard at `beat`: 0 unless something leads up to it
     double again;     // with the next song late, the frames at its end that go round until it is there: 0 for eight bars
     // The whole way over made in advance (SGSingBed.h), each part of it silent until its bar: what of it is asked for is there at once,
-    // whole, and only what goes, the song's or its own, fades. No part of it is taken up before its own bar, `turns` beats after `beat`.
+    // whole, and only what goes, the song's or its own, fades. No part of the song goes before its own bar, `turns` beats after `beat`; up to
+    // there or from there on, from `closes` to `closed` beats after it, it is closed from the top down (SGSingPass.h), as the other opens.
     bool baked;
-    float turns[kSGSingMashParts];
+    float turns[kSGSingMashParts], closes[kSGSingMashParts], closed[kSGSingMashParts];
     bool alone;       // the next song's voice waits for its first bar with the rest of it, as what plays until then is in another key
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
@@ -183,6 +184,10 @@ void SGSingEngineSetGlide(SGSingEngine *engine, double from, double seconds);
 // The pace goes to `to` from where it is, by so much in a second, and stays there: all that is heard faster or slower together, its key
 // kept. SetGlide has it go to 1.
 void SGSingEngineSetPaceTo(SGSingEngine *engine, double to, double bySecond);
+// All of it faster or slower by as much again, whatever is played, its key kept, until it is set back to 1: a wish of the user's.
+void SGSingEngineSetSpeed(SGSingEngine *engine, double speed);
+// The pace alone, as SetPaceTo has it; SGSingEnginePace is that and the speed together, as the output is to be stretched.
+float SGSingEngineOwnPace(SGSingEngine *engine);
 void SGSingEngineSetGlides(SGSingEngine *engine, bool glides);
 bool SGSingEngineGlides(SGSingEngine *engine);
 float SGSingEnginePace(SGSingEngine *engine);
@@ -199,6 +204,11 @@ void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds);
 // of it is the loop's now, 1 to 0. A new song comes in from nothing in the parts that are its own.
 void SGSingEngineSetMashFade(SGSingEngine *engine, int part, double seconds);
 float SGSingEngineMashShare(SGSingEngine *engine, int part);
+// How loud each part is with the mash on, whichever song it is from: 1 as it is.
+void SGSingEngineSetMashVolume(SGSingEngine *engine, int part, float volume);
+// Between two songs under one voice, from the song that plays whole (-1) by way of the mix as it is (0) to the other one whole (1). The parts
+// go over from the one to the other as loud together as before. Only for a loop that goes round.
+void SGSingEngineSetFader(SGSingEngine *engine, float place);
 // Parts heard from neither the song nor the loop, a bit each.
 void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts);
 SGSingTailState SGSingEngineTail(SGSingEngine *engine);

@@ -11,7 +11,7 @@
 #import "PlayerMix.h"
 
 static const CGFloat kLine = 7, kLineY = 22, kMark = 22, kTimesTop = 38, kPillTop = 40, kPillHeight = 48, kPillCover = 32;
-static const double kTold = 6;   // seconds before the mark
+static const double kTold = 5;   // seconds before the mark
 static char kPillKey;
 
 static NSString *clockText(double seconds) {

@@ -1,7 +1,7 @@
 // The way over to the next song, made in advance out of its clip and laid under the voice of the song that plays (SGSingMashup.m). Its
-// parts are woven in one after another: its melody, up over some bars out of the highs as this song's goes; its bass, on a bar; its
-// cymbals, and with them, on a bar again, its drums. From there on all but the voice is the next song's. The last two beats before that song
-// itself are without a low end: so its beat drops as it comes in, on the end of the way. This song's voice is over all of it to there, while
+// parts take the place of this song's one after another, each a quarter of the way after the last: its drums, from the cymbals down to the
+// kick, which goes over on a bar; its bass, at once on a bar; its melody, up out of the highs as this song's closes; and the voice at the
+// end, which is the next song itself (SGSingPass.h). The last two beats before that are without a low end: so its beat drops as it comes in. This song's voice is over all of it to there, while
 // the tempo glides to the next song's own; and some bars of that song follow at that, for as long as it is late. After Passable's transitions
 // (github.com/nikolaus018/passable, MIT License, Copyright (c) 2026 Nikolaus Marek), whose stretcher it goes through (SGSingStretch.h).
 #import <Foundation/Foundation.h>
@@ -12,8 +12,8 @@ typedef struct {
     double own, first;        // of the clip, at kSGSingRate: from beat to beat, as fast or half or twice; and a bar's first beat in it
     double shift;             // semitones `loop` is from the clip
     int bar, bars;            // the bars of it `loop` was made of, from `bar` on
-    int turns[kSGSingMashParts], fade;   // beats from its beginning to where each part of it comes in, and those its melody takes
-    int hats, breaks;         // beats to where its cymbals begin to come in, and those before the end that are without its low end
+    int turns[kSGSingMashParts], fades[kSGSingMashParts];   // beats from its beginning to where each part of it comes in, and those it takes
+    int breaks;               // the beats before the end that are without its low end
     // Its music is there already, under the voice (a mashup by hand): the beat of `loop` it begins at.
     bool on;
     int phase;
@@ -23,8 +23,9 @@ typedef struct {
     float gain;               // the loop's, to be as loud as the song that plays
 } SGSingBedPlan;
 
-// Where each part has its turn in a way of that many bars. `apart`, whether its drums and bass are told apart.
-void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart);
+// Where each part has its turn in a way of that many bars, and what it takes of the quarter it has: half of that is `share` 0.5, and four bars
+// the most. `apart`, whether its drums and bass are told apart.
+void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share);
 // The frames from the beginning of it to a beat, at the plan's rate; and the same beats of the song that plays to those frames.
 double SGSingBedPlace(const SGSingBedPlan *plan, double beat);
 double SGSingBedBeat(const SGSingBedPlan *plan, double frames);
