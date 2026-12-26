@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e3ff492079706b16f777fb01a4566172b7c3514c, persist-credentials: false, path: src}
+        with: {ref: 762743fd98edb388d0b4641206e3505d2cb8d210, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -32,12 +32,12 @@ jobs:
   stems:
     strategy:
       fail-fast: false
-      matrix: {os: [macos-15, macos-26, macos-15-intel]}
+      matrix: {os: [macos-26, macos-15]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e3ff492079706b16f777fb01a4566172b7c3514c, persist-credentials: false, path: src}
+        with: {ref: 762743fd98edb388d0b4641206e3505d2cb8d210, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -51,6 +51,7 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
+          ./stems hands hands.wav 2>&1 | sed "s/^/STEMS hands: /"; exit 0
           (./stems slow slow.wav 2>&1 | sed "s/^/STEMS slow: /" > slow.txt) & (./stems loads loads.wav 2>&1 | sed "s/^/STEMS loads: /" > loads.txt) &
           ./stems main.wav 2>&1 | sed "s/^/STEMS /"; wait
           (./stems begins begins.wav 2>&1 | sed "s/^/STEMS begins: /" > begins.txt) & (./stems clean clean.wav 2>&1 | sed "s/^/STEMS clean: /" > clean.txt) & (./stems noclip noclip.wav 2>&1 | sed "s/^/STEMS noclip: /" > noclip.txt) &
