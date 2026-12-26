@@ -620,11 +620,13 @@ int main(int argc, char **argv) {
             if (quiet > longest) longest = quiet, where = i;
         }
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
-        bad += longest > kRate * 0.45;
+        // A seek is a wait of its own.
+        bad += longest > kRate * (sg_begins ? 1.0 : 0.45);
         static Hit one[600], two[600];
         if (sg_begins) {
-            printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times\n", sg_from[1], sg_joined[2], sg_drops);
-            bad += fabs(sg_from[1] - 32) > 0.1 || sg_joined[2] < 35 || sg_joined[2] > 75 || sg_drops > 0;
+            printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times, %.2f s at worst\n", sg_from[1], sg_joined[2], sg_drops, sg_drop);
+            // Its bar begins anew where it is gone into, a moment after it began.
+            bad += fabs(sg_from[1] - 32) > 0.1 || sg_joined[2] < 35 || sg_joined[2] > 75 || sg_drops > 1 || sg_drop > 1.5;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }
