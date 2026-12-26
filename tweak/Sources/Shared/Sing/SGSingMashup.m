@@ -213,6 +213,7 @@ static unsigned sg_solo;             // the parts heard alone, 0 for all
 // By hand, main's: how loud each part is, how far the fader between two songs is, and how fast all of it goes.
 static float sg_volumes[kSGSingMashParts] = {1, 1, 1, 1};
 static double sg_fader, sg_speed = 1;
+static atomic_bool sg_faded;         // the fader is off its middle: a mashup in a hand is not gone over out of
 static const double kByHand = 0.35;    // seconds a part given by hand takes
 static unsigned sg_mask;             // the parts asked for, here
 static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
@@ -283,7 +284,7 @@ static void say(double progress, BOOL failed) {
         sg_next = next;
         sg_going = going;
         if (phase == SGSingStemAlone) sg_base = nil;
-        if (phase != SGSingStemOver || !sg_byHand) sg_fader = 0;
+        if (phase != SGSingStemOver || !sg_byHand) sg_fader = 0, atomic_store(&sg_faded, false);
         tell();
     });
 }
@@ -1421,6 +1422,7 @@ static void goOver(double from, const char *why) {
         sg_going = to;
         sg_byHand = NO;
         sg_fader = 0;
+        atomic_store(&sg_faded, false);
         tell();
     });
     atomic_store(&sg_rush, false);
@@ -1759,7 +1761,7 @@ static void keepTime(SGSingEnginePlace at) {
         const double barOf = 4 * sg_song.period, now = (double)at.played;
         const BOOL mash = mashed();
         BOOL rush = atomic_load(&sg_rush) && (sg_now == SGSingStemAlone || mash) && !sg_auto;
-        BOOL may = atomic_load(&sg_may) && (plan.marks || rush) && (!sg_asked || rush) && (!sg_under || sg_auto || mash) && (rush || plan.end < plan.last + sg_rate);
+        BOOL may = atomic_load(&sg_may) && (plan.marks || rush) && (!sg_asked || rush) && (!sg_under || sg_auto || mash) && (rush || !mash || !atomic_load(&sg_faded)) && (rush || plan.end < plan.last + sg_rate);
         if (may && !sg_auto && (sg_now == SGSingStemAlone || mash) && sg_song.known && blends() && (rush || now > plan.mark - 12 * sg_rate)) {
             // At the mark this song plays on, and the next one's music comes in under its voice. Where that is in hand only after the mark
             // was gone by, it does from here on, as if asked for now: a stretch of its own, or what is left of the song.
@@ -1957,6 +1959,7 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
     sg_parts = sg_off = sg_next = 0;
     sg_solo = 0;
     sg_fader = 0, sg_speed = 1;
+    atomic_store(&sg_faded, false);
     for (int p = 0; p < kSGSingMashParts; p++) sg_volumes[p] = 1;
     sg_playing = track;
     sg_base = nil;
@@ -2360,6 +2363,7 @@ double SGSingMashupFader(void) { return SGSingMashupFades() ? sg_fader : 0; }
 void SGSingMashupSetFader(double place) {
     if (!SGSingMashupFades()) return;
     sg_fader = fmax(-1, fmin(place, 1));
+    atomic_store(&sg_faded, sg_fader != 0);
     SGSingEngineSetFader(sg_mixes, (float)sg_fader);
 }
 
