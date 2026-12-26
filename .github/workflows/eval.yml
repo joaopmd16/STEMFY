@@ -8,10 +8,10 @@ jobs:
       fail-fast: false
       matrix: {os: [macos-15-intel]}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: a2897a26bf0f54cf7d9702a538799a8db0c09f6f, persist-credentials: false, path: src}
+        with: {ref: 090b492d774527de40d918313d5c1a51463e973d, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -34,10 +34,10 @@ jobs:
       fail-fast: false
       matrix: {os: [macos-15, macos-26]}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: a2897a26bf0f54cf7d9702a538799a8db0c09f6f, persist-credentials: false, path: src}
+        with: {ref: 090b492d774527de40d918313d5c1a51463e973d, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
