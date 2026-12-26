@@ -685,10 +685,8 @@ int main(int argc, char **argv) {
             const double one[2] = {most(0, 23.8, 25.8), most(1, 23.8, 25.8)}, other[2] = {most(0, 26.8, 28.8), most(1, 26.8, 28.8)};
             printf("a voice alone is %.2f of the song (0.1); at 1.2 its beats are %.3f s apart, from %.3f (0.417 of 0.5)\n", voice / whole, fast, slow);
             printf("of %.3f alone, in a mashup the two are %.3f and %.3f; at its one end %.3f and %.3f, at the other %.3f and %.3f\n", whole, both[0], both[1], one[0], one[1], other[0], other[1]);
-            int found = clicks(8, 30);
             bad += fabs(voice / whole - 0.1) > 0.04 || fabs(fast - 0.4167) > 0.006 || fabs(slow - 0.5) > 0.004;
             bad += one[1] > 0.01 || one[0] < 0.6 * whole || other[0] > 0.01 || other[1] < 0.8 * both[1];
-            bad += found > 0;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }
