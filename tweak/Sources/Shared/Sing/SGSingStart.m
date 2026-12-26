@@ -8,6 +8,7 @@
 
 static const double kSoonest = 12, kLatest = 0.6, kLeft = 75;   // seconds in at the soonest; at the latest so much of the song, and so many seconds before its last line
 static const double kBefore = 1.1;                              // half a bar and a little
+static const double kOpens = 4;                                 // bars before that place where a song that is begun by hand goes on from
 static const double kLongIntro = 14;                            // before the first line, longer than which it is passed over
 
 static NSString *plain(SGKaraokeLine *line) {
@@ -46,7 +47,8 @@ double SGSingChorusIn(NSArray<SGKaraokeLine *> *lines, NSArray<NSNumber *> **nam
     return first > kLongIntro && fits(first) ? first : NAN;
 }
 
-static double startOf(NSDictionary *analysis, NSArray<SGKaraokeLine *> *lines) {
+static double startOf(NSDictionary *analysis, NSArray<SGKaraokeLine *> *lines, double *opens) {
+    *opens = 0;
     NSArray<NSNumber *> *named = nil;
     const double chorus = lines.count ? SGSingChorusIn(lines, &named) : NAN;
     NSDictionary *track = [analysis isKindOfClass:NSDictionary.class] ? analysis[@"track"] : nil;
@@ -55,33 +57,35 @@ static double startOf(NSDictionary *analysis, NSArray<SGKaraokeLine *> *lines) {
     NSArray<NSNumber *> *choruses = named.count ? named : isnan(chorus) ? @[] : @[@(chorus)];
     double bar = 0, drop = duration > 0 ? SGSingDropIn(analysis, choruses, kSoonest, fmin(kLatest * duration, duration - kLeft), &bar) : -1;
     if (drop > 0) {
-        SGLog(@"stems: the next song is come into at %.1f s, where Spotify's analysis has its beat drop%@", drop, isnan(chorus) ? @"" : [NSString stringWithFormat:@" (its chorus is sung from %.1f s on)", chorus]);
+        SGLog(@"stems: the song is best come into at %.1f s, where Spotify's analysis has its beat drop%@", drop, isnan(chorus) ? @"" : [NSString stringWithFormat:@" (its chorus is sung from %.1f s on)", chorus]);
+        *opens = fmax(0, drop - kOpens * bar - 0.05);
         return fmax(0, drop - fmax(0.45 * bar, 0.6));
     }
     if (!isnan(chorus)) {
-        SGLog(@"stems: the next song is come into at %.1f s, by its lyrics%@", chorus, duration > 0 ? @"" : @" (Spotify has no analysis of it)");
+        SGLog(@"stems: the song is best come into at %.1f s, by its lyrics%@", chorus, duration > 0 ? @"" : @" (Spotify has no analysis of it)");
+        *opens = fmax(0, chorus - kOpens * 2);
         return fmax(0, chorus - kBefore);
     }
-    SGLog(@"stems: the next song is come into at its beginning: neither its analysis (%@) nor its lyrics (%lu lines) say better", duration > 0 ? @"there" : @"none", (unsigned long)lines.count);
+    SGLog(@"stems: the song is best come into at its beginning: neither its analysis (%@) nor its lyrics (%lu lines) say better", duration > 0 ? @"there" : @"none", (unsigned long)lines.count);
     return 0;
 }
 
-void SGSingFindStart(NSString *trackURI, void (^done)(double seconds)) {
+void SGSingFindStart(NSString *trackURI, void (^done)(double start, double opens)) {
     NSString *trackID = [trackURI hasPrefix:@"spotify:track:"] ? [trackURI componentsSeparatedByString:@":"].lastObject : nil;
     if (!trackID.length) {
-        done(0);
+        done(0, 0);
         return;
     }
+    void (^tell)(NSDictionary *, NSArray<SGKaraokeLine *> *) = ^(NSDictionary *analysis, NSArray<SGKaraokeLine *> *lines) {
+        double opens = 0, start = startOf(analysis, lines, &opens);
+        done(start, opens);
+    };
+    SGSingNameTrack(trackURI);
     SGSpotifyJSON([NSString stringWithFormat:@"audio-attributes/v1/audio-analysis/%@?format=json", trackID], ^(id json, NSInteger status) {
         NSDictionary *analysis = [json isKindOfClass:NSDictionary.class] ? json : nil;
-        if (!analysis) SGLog(@"stems: no analysis of the next song from Spotify (status %ld)", (long)status);
-        if (!SGLyricsEnabled()) {
-            done(startOf(analysis, nil));
-            return;
-        }
+        if (!analysis) SGLog(@"stems: no analysis of the song from Spotify (status %ld)", (long)status);
         // By the analysis alone until the lyrics are in, which can take their sources a while.
-        if (analysis) done(startOf(analysis, nil));
-        SGSingNameTrack(trackURI);
-        SGLyricsFetch(trackID, ^(SGLyricsResult *result) { done(startOf(analysis, result.synced ? result.karaokeLines : nil)); });
+        if (analysis || !SGLyricsEnabled()) tell(analysis, nil);
+        if (SGLyricsEnabled()) SGLyricsFetch(trackID, ^(SGLyricsResult *result) { tell(analysis, result.synced ? result.karaokeLines : nil); });
     });
 }
