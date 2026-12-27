@@ -210,8 +210,8 @@ static NSInteger sg_howKept = -1;
 static double sg_stays;                                 // seconds this song's stretch is longer by, as it was told to stay at its mark
 static BOOL sg_staysOn;                                 // and with no stretch to be longer, to its end
 // The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
-// over is made.
-static struct { BOOL known, song, clip, outline; NSInteger how; int looks; double period; SGSingWindow window; } sg_window;
+// over is made. `held`, the beat was told otherwise since, and the bars with it: they stay, as the mark would move again.
+static struct { BOOL known, held, song, clip, outline; NSInteger how; int looks; double period; SGSingWindow window; } sg_window;
 static NSString *sg_windowFor;
 static double sg_startAt, sg_leads;                     // and how much sooner than there, a bar for its voice, 0 for none
 static CFAbsoluteTime sg_soughtAt;
@@ -743,9 +743,9 @@ static SGSingWindow windowNow(NSInteger how) {
     NSString *next = nextOne();
     const BOOL clip = clipOf(next).heard, outline = sg_outlines[sg_uri ?: @""] != nil, another = next != sg_windowFor && ![next isEqualToString:sg_windowFor];
     const double told = sg_window.known && sg_song.known && sg_window.period > 0 ? sg_window.period / sg_song.period : 1;
-    const BOOL same = sg_window.known && told < 1.2 && told > 0.83 && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
+    const BOOL same = sg_window.known && told < 1.2 && told > 0.83 && sg_window.how == how && !another && (sg_window.held || (sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline));
     const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
-    if (made && !same && !sg_auto && sg_now == SGSingStemAlone && sg_song.known && sg_window.period > 0) {
+    if (sg_window.known && sg_window.how == how && !another && !same && !sg_auto && sg_now == SGSingStemAlone && sg_song.known && sg_window.period > 0) {
         // Told to go at half the beats, or twice, or in threes, since it was made: as long as it was in seconds, not in bars.
         const double times = told;
         if (times > 1.2 || times < 0.83) {
@@ -755,14 +755,16 @@ static SGSingWindow windowNow(NSInteger how) {
             window->shared = MAX(4, window->shared / 2 * 2);
             SGLog(@"stems: the beat is told %.2f times as fast now, so the two share %d bars", times, window->shared);
             sg_bed = nil;
+            sg_window.held = YES;
         }
-        sg_window.period = sg_song.period;
+        if (made || sg_window.held) sg_window.period = sg_song.period;
+        if (sg_window.held) return sg_window.window;
     }
     if (same || made) return sg_window.window;
     const SGSingPair pair = pairNow();
     const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay + (stretched(how) && setting(SGKeyStemStart) == 0 ? fmin(240 / (pair.bpm > 0 ? pair.bpm : 120), kMostLead) : 0));
     const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
-    sg_window.known = YES, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
+    sg_window.known = YES, sg_window.held = NO, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
     sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
     sg_window.period = sg_song.known ? sg_song.period : 0;
     sg_windowFor = next;
@@ -1001,19 +1003,6 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
                 if (out < 1 && gives < drops && spare->sound[c] && i >= spare->from && i < spare->from + spare->frames) sum += (1 - out) * spare->sound[c][i - spare->from];
                 if (sum != 0) voice[c][i] = packed((voice[c][i] + sum) * (1.0f / kSGSingLoopScale));
             }
-        }
-        if (gives < drops) {
-            // TEMPORARY
-            NSMutableString *t = [NSMutableString string];
-            for (double at = gives; at + 0.25 * sg_rate < drops && spare->sound[0]; at += 0.25 * sg_rate) {
-                float a = 0, b = 0, s = 0, v = 0;
-                for (uint64_t i = (uint64_t)at; i < (uint64_t)(at + 0.25 * sg_rate); i++) {
-                    if (i >= spare->from && i < spare->from + spare->frames) a += (spare->sound[0][i - spare->from] * (1.0f / kSGSingLoopScale) - a) * 0.02f, b += (a - b) * 0.02f, s += b * b;
-                    v += voice[0][i] * (1.0f / kSGSingLoopScale) * voice[0][i] * (1.0f / kSGSingLoopScale);
-                }
-                [t appendFormat:@" %.0f/%.0f", 10 * log10(s / (0.25 * sg_rate) + 1e-9), 10 * log10(v / (0.25 * sg_rate) + 1e-9)];
-            }
-            SGLog(@"stems: TEMP spare from %llu, %llu frames, gives %.0f drops %.0f:%@", spare->from, spare->frames, gives, drops, t);
         }
         if (gives < drops) SGLog(@"stems: what this song keeps is there to %.1f s before its end, and the next one's own from there on", (drops - gives) / sg_rate);
     }

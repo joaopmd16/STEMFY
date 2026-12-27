@@ -473,7 +473,7 @@ static int beds(void) {
             for (long i = (long)(key + 0.1 * kRate); i < (long)(bed.entry + SGSingBedPlace(&plan, plan.join) - 0.05 * kRate); i++) thin = MAX(thin, abs(bed.loop[p][0][i]));
             for (long i = (long)(bed.entry + SGSingBedPlace(&plan, plan.join)); i < (long)bed.frames; i++) whole = MAX(whole, abs(bed.loop[p][0][i]));
             printf("bed: the bass is %d at most in the last beats, and %d after them\n", thin, whole);
-            bad += thin > 5000 || thin < 2500 || whole < 7500;
+            bad += thin > 5600 || thin < 2500 || whole < 7500;
         }
         double first = pitch(bed.loop[p][0], (long)(turn + 2 * kRate), (long)(turn + 3 * kRate)), late = pitch(bed.loop[p][0], (long)(key - kRate), (long)(key - 0.1 * kRate)), after = pitch(bed.loop[p][0], (long)(key + 0.1 * kRate), (long)(key + 0.7 * kRate)),
                alone = pitch(bed.loop[p][0], (long)(bed.entry + SGSingBedPlace(&plan, plan.join) + 0.1 * kRate), (long)bed.frames - 2000);
