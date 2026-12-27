@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
+        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
+        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -52,7 +52,7 @@ jobs:
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
           one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
-          (one main) & (one groove) & one texture; wait
+          one main; (one groove) & one texture; wait
           (one clean) & (one loud) & one modes; wait
           one holes
           cat main.txt groove.txt texture.txt clean.txt loud.txt modes.txt holes.txt
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
+        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
         with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
@@ -96,26 +96,3 @@ jobs:
           (./stems pair "$P" > short.txt 2>&1) & (./stems pair "$P" full > full.txt 2>&1) & ./stems pair "$P" long > long.txt 2>&1; wait
           sed "s/^/STEMS pair: /" short.txt; sed "s/^/STEMS pairlong: /" long.txt; sed "s/^/STEMS pairfull: /" full.txt
           cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems; ./stems pair "$P" full 2>&1 | sed "s/^/STEMS before: /"
-  deck:
-    runs-on: macos-26
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v5
-        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
-      - run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
-          test -x src/harness/stem-deck/build/StemDeck.app/StemDeck
-          U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for r in sorted(d, reverse=True) if "iOS-26" in r for x in d[r] if x["name"].startswith("iPhone 17 Pro") or x["name"].startswith("iPhone 16 Pro")][0])')
-          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
-          src/harness/stem-deck/shots.sh "$U" "$PWD/shots" | tail -5
-          tail -5 shots/log.txt
-          cd shots; for f in *.jpg; do sips -Z 700 -s formatOptions 45 "$f" >/dev/null 2>&1; echo "SHOT $f $(base64 -i "$f" | tr -d '\n')"; done
-      - uses: actions/checkout@v5
-        with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', persist-credentials: false, path: was}
-      - run: |
-          cp src/harness/stem-deck/main.m src/harness/stem-deck/build.sh src/harness/stem-deck/shots.sh was/harness/stem-deck/
-          was/harness/stem-deck/build.sh 2>&1 | tail -3
-          U=$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for r in d for x in d[r]][0])')
-          was/harness/stem-deck/shots.sh "$U" "$PWD/shotswas" | tail -2
-          cd shotswas; for f in *alone.jpg *hot*.jpg *silent.jpg; do sips -Z 700 -s formatOptions 60 "$f" >/dev/null 2>&1; echo "WAS $f $(base64 -i "$f" | tr -d '\n')"; done
