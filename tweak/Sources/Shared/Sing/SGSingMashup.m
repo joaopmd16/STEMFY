@@ -237,7 +237,7 @@ static const Way kWay = {{2, 0, 0.25, 0.5}, {2, 0.06, 0.004, 0.2}};
 static const float kHeadroom = 0.22f;
 // How loud the next song may come in for the one before to be followed by one as loud; and its voice: in the bar before its first one up to a
 // third of itself, and up from there over some bars, as this one's leaves a bar before that.
-static const float kLeastEnters = 0.5f, kMostEnters = 1.3f, kSings = 0.34f;
+static const float kLeastEnters = 0.3f, kMostEnters = 1.3f, kSings = 0.34f;
 static const int kLoudOver = 8;      // bars it takes from there to be as loud as it is
 static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;

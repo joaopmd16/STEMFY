@@ -114,7 +114,7 @@ static UIImage *lightImage(void) {
 
 @end
 
-float SGRStemBands(float bands[SGRSpectrumBands]) {
+float SGRStemBands(float bands[]) {
     float levels[SGRSpectrumBands], most = 0;
     SGRSpectrumRead(levels);
     for (int i = 0; i < SGRSpectrumBands; i++) {

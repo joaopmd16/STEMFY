@@ -1409,7 +1409,7 @@ static UIControl *addControl(void) {
     UIColor *tint = saved ? SGRPlayerLitColor() : SGRPrimary();
     if (![_add.glyph.tintColor isEqual:tint]) _add.glyph.tintColor = tint;
     if (add.accessibilityLabel.length && ![add.accessibilityLabel isEqualToString:_add.accessibilityLabel]) _add.accessibilityLabel = add.accessibilityLabel;
-    if (_add.enabled != same) _add.enabled = same, _add.glyph.alpha = same ? 1 : 0.45;
+    if (_add.userInteractionEnabled != same) _add.userInteractionEnabled = same, _add.glyph.alpha = same ? 1 : 0.45;
 }
 
 - (void)showRims {
