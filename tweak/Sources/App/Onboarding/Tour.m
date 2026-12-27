@@ -364,6 +364,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     UILabel *_noteText;
     UIButton *_report;
     UIButton *_primary;
+    UIButton *_leave;   // Skip on the first run, Close on a replay
     NSArray<UIView *> *_page;   // what comes in under the logo, in order
     BOOL _landed;
 }
@@ -386,7 +387,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
     config.contentInsets = NSDirectionalEdgeInsetsMake(4, 32, 4, 0);
     config.baseForegroundColor = SGAccentMark();
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:@"Report a bug" attributes:@{NSFontAttributeName: tourFont(13, UIFontWeightSemibold)}];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:SGL(@"Report a bug") attributes:@{NSFontAttributeName: tourFont(13, UIFontWeightSemibold)}];
     _report = [UIButton buttonWithConfiguration:config primaryAction:[UIAction actionWithHandler:^(UIAction *action) {
         SGOpenURL([SGRepoURL stringByAppendingString:@"/issues"]);
     }]];
@@ -412,7 +413,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     } else {
         _noteIcon.image = [UIImage systemImageNamed:@"info.circle.fill"];
         _noteIcon.tintColor = SGGrey();
-        _noteText.text = @"Apple Music style lyrics, the redesigned player and the glass tab bar come with the redesign only.";
+        _noteText.text = SGL(@"Apple Music style lyrics, the redesigned player and the glass tab bar come with the redesign only.");
     }
     _report.hidden = !untested || !SGRepoURL;
     _note.hidden = _redesigned.selected && !untested;
@@ -420,26 +421,35 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     [_column setCustomSpacing:_note.hidden ? 32 : 12 afterView:_legacy];
     // The tips of the picked look: Split Tabs is the redesign's bar's, and the lyrics preview the redesign's page's.
     _splitTip.hidden = !_redesigned.selected;
-    _lyricsTip.text = [(_redesigned.selected ? @"A live preview of the look, the sources in order, and lyrics even where Spotify has none."
-                                             : @"The sources in order, and lyrics even where Spotify has none.")
-                       stringByAppendingString:@"\nVitrine settings > Lyrics"];
+    _lyricsTip.text = [SGL(_redesigned.selected ? @"A live preview of the look, the sources in order, and lyrics even where Spotify has none."
+                                                 : @"The sources in order, and lyrics even where Spotify has none.")
+                       stringByAppendingString:[@"\n" stringByAppendingString:settingsPath(@[@"Lyrics"])]];
+}
+
+// "Vitrine settings > Page > Row", in the app language.
+static NSString *settingsPath(NSArray<NSString *> *names) {
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:SGL(@"Vitrine settings")];
+    for (NSString *name in names) [parts addObject:SGL(name)];
+    return [parts componentsJoinedByString:@" > "];
 }
 
 // What people miss in Mod Settings, as pointers only: the tour has no way into a page but holding Home.
 - (UIView *)tipsView {
-    UIStackView *split = cardRow(@"rectangle.split.2x1", @"Split tabs",
-                                 @"Any tab, Queue for one, on a bar of its own at the trailing end.\nVitrine settings > Tab bar > Split tabs", nil);
+    UIStackView *split = cardRow(@"rectangle.split.2x1", SGL(@"Split tabs"),
+                                 [NSString stringWithFormat:@"%@\n%@", SGL(@"Any tab, Queue for one, on a bar of its own at the trailing end."),
+                                                            settingsPath(@[@"Tab bar & mini player", @"Split tabs"])], nil);
     _splitTip = split;
-    UIStackView *lyrics = cardRow(@"quote.bubble", @"Lyrics", @"", nil);
+    UIStackView *lyrics = cardRow(@"quote.bubble", SGL(@"Lyrics"), @"", nil);
     // The row's text stack is its last arranged view, the gray line that stack's; updateNote writes the look's.
     _lyricsTip = (UILabel *)((UIStackView *)lyrics.arrangedSubviews.lastObject).arrangedSubviews.lastObject;
     BOOL liveActivity = NO;
     if (@available(iOS 17.0, *)) liveActivity = YES;
-    UIStackView *airPods = cardRow(@"airpodspro", liveActivity ? @"AirPods gestures, Live Activity" : @"AirPods gestures",
-                                   liveActivity ? @"Nod twice or shake your head to control the music, with a chime; and the track on the "
-                                                  @"lock screen. Either look.\nVitrine settings > AirPods gestures, Live Activity"
-                                                : @"Nod twice or shake your head to control the music, with a chime. Either look."
-                                                  @"\nVitrine settings > AirPods gestures", nil);
+    NSString *gestures = SGL(liveActivity ? @"Nod twice or shake your head to control the music, with a chime; and the track on the lock screen. Either look."
+                                          : @"Nod twice or shake your head to control the music, with a chime. Either look.");
+    NSString *where = settingsPath(@[@"AirPods gestures"]);
+    if (liveActivity) where = [where stringByAppendingFormat:@", %@", SGL(@"Live Activity")];
+    UIStackView *airPods = cardRow(@"airpodspro", liveActivity ? [NSString stringWithFormat:@"%@, %@", SGL(@"AirPods gestures"), SGL(@"Live Activity")] : SGL(@"AirPods gestures"),
+                                   [NSString stringWithFormat:@"%@\n%@", gestures, where], nil);
     return tipsCard(@[split, lyrics, airPods]);
 }
 
@@ -455,15 +465,15 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
 
     BOOL glass = SGRedesignAvailable();
     UILabel *heading = [UILabel new];
-    heading.text = @"Pick your look.";
+    heading.text = SGL(@"Pick your look.");
     heading.font = tourFont(30, UIFontWeightBold);
     heading.textColor = UIColor.whiteColor;
     heading.numberOfLines = 0;
 
-    NSString *redesign = glass ? @"Looks like Apple Music. Better lyrics, Live Activity."
-                               : [NSString stringWithFormat:@"Looks like Apple Music. Untested on iOS %@.", UIDevice.currentDevice.systemVersion];
-    _redesigned = [[SGLookCard alloc] initWithSymbol:@"sparkles" title:@"Redesigned" subtitle:redesign];
-    _legacy = [[SGLookCard alloc] initWithSymbol:@"slider.horizontal.3" title:@"Spotify's look" subtitle:@"More options, still looks like Spotify."];
+    NSString *redesign = glass ? SGL(@"Looks like Apple Music. Better lyrics, Live Activity.")
+                               : [NSString stringWithFormat:SGL(@"Looks like Apple Music. Untested on iOS %@."), UIDevice.currentDevice.systemVersion];
+    _redesigned = [[SGLookCard alloc] initWithSymbol:@"sparkles" title:SGL(@"Redesigned") subtitle:redesign];
+    _legacy = [[SGLookCard alloc] initWithSymbol:@"slider.horizontal.3" title:SGL(@"Spotify's look") subtitle:SGL(@"More options, still looks like Spotify.")];
     for (SGLookCard *card in @[_redesigned, _legacy]) [card addTarget:self action:@selector(picked:) forControlEvents:UIControlEventTouchUpInside];
     // The first launch offers the redesign where it is at home; below iOS 26 it waits to be asked for.
     // The tour again from the About page shows the stored look.
@@ -480,12 +490,12 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
         // On a replay the switch shows what is stored (off unless set), so Finish changes nothing by itself.
         _legacyGlass.on = supported && SGFlag(SGKeyLegacyGlass, !SGFlag(SGKeyOnboardingSeen, NO));
         _legacyGlass.enabled = supported;
-        NSString *subtitle = supported ? @"Liquid Glass styling on older iOS versions." : @"Unavailable on this device. Plain blur will be used.";
-        _legacyGlassCard = [[SGLookCard alloc] initWithSymbol:@"drop.fill" title:@"Liquid Glass" subtitle:subtitle accessory:_legacyGlass];
+        NSString *subtitle = supported ? SGL(@"Liquid Glass styling on older iOS versions.") : SGL(@"Unavailable on this device. Plain blur will be used.");
+        _legacyGlassCard = [[SGLookCard alloc] initWithSymbol:@"drop.fill" title:SGL(@"Liquid Glass") subtitle:subtitle accessory:_legacyGlass];
         _legacyGlassCard.isAccessibilityElement = YES;
-        _legacyGlassCard.accessibilityLabel = @"Liquid Glass";
+        _legacyGlassCard.accessibilityLabel = SGL(@"Liquid Glass");
         _legacyGlassCard.accessibilityHint = subtitle;
-        _legacyGlassCard.accessibilityValue = _legacyGlass.on ? @"On" : @"Off";
+        _legacyGlassCard.accessibilityValue = SGL(_legacyGlass.on ? @"On" : @"Off");
         _legacyGlassCard.enabled = supported;
         if (@available(iOS 17.0, *)) _legacyGlassCard.accessibilityTraits = UIAccessibilityTraitToggleButton;
         else _legacyGlassCard.accessibilityTraits = UIAccessibilityTraitButton;
@@ -509,7 +519,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     }
 
     UILabel *tipsHeading = [UILabel new];
-    tipsHeading.text = @"Easy to miss";
+    tipsHeading.text = SGL(@"Easy to miss");
     tipsHeading.font = tourFont(17, UIFontWeightSemibold);
     tipsHeading.textColor = UIColor.whiteColor;
     tipsHeading.numberOfLines = 0;
@@ -558,10 +568,10 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     [scroll addSubview:column];
     [self.view addSubview:scroll];
 
-    _primary = SGOnboardingButton(@"Start listening");
+    _primary = SGOnboardingButton(SGL(@"Start listening"));
     [_primary addTarget:self action:@selector(finish) forControlEvents:UIControlEventTouchUpInside];
     UILabel *footer = [UILabel new];
-    footer.text = @"Hold Home to open settings.";
+    footer.text = SGL(@"Hold Home to open settings.");
     footer.font = tourFont(13, UIFontWeightRegular);
     footer.textColor = SGGrey();
     footer.textAlignment = NSTextAlignmentCenter;
@@ -569,6 +579,21 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     footer.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_primary];
     [self.view addSubview:footer];
+
+    // Onboarding can always be left: nothing on the page is applied, so no restart. Over the scroll view's top
+    // inset, in glass, so what scrolls under it stays legible.
+    UIButtonConfiguration *leave;
+    if (@available(iOS 26.0, *)) leave = [UIButtonConfiguration glassButtonConfiguration];
+    else leave = [UIButtonConfiguration grayButtonConfiguration];
+    leave.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    leave.baseForegroundColor = UIColor.whiteColor;
+    leave.contentInsets = NSDirectionalEdgeInsetsMake(10, 16, 10, 16);
+    leave.attributedTitle = [[NSAttributedString alloc] initWithString:SGL(SGFlag(SGKeyOnboardingSeen, NO) ? @"Close" : @"Skip")
+                                                            attributes:@{NSFontAttributeName: tourFont(15, UIFontWeightSemibold)}];
+    _leave = [UIButton buttonWithConfiguration:leave primaryAction:nil];
+    [_leave addTarget:self action:@selector(leaveTour) forControlEvents:UIControlEventTouchUpInside];
+    _leave.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_leave];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     UILayoutGuide *frame = scroll.frameLayoutGuide, *content = scroll.contentLayoutGuide;
@@ -593,6 +618,9 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
         [footer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kMargin],
         [footer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kMargin],
         [footer.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+        [_leave.topAnchor constraintEqualToAnchor:safe.topAnchor constant:4],
+        [_leave.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [_leave.heightAnchor constraintGreaterThanOrEqualToConstant:44],
     ]];
     [self refresh];
 
@@ -624,6 +652,17 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     }];
 }
 
+// Stores only that the tour was seen.
+- (void)leaveTour {
+    SGSetEnabled(SGKeyOnboardingSeen, YES);
+    [self dismissViewControllerAnimated:YES completion:^{ SGShowSigningFixIfPending(); }];
+}
+
+- (BOOL)accessibilityPerformEscape {
+    [self leaveTour];
+    return YES;
+}
+
 - (void)picked:(SGLookCard *)card {
     // A stack counts each `hidden` its rows are given in an animation, the same one again too, so after a few taps on the
     // picked card the other's did not show its note.
@@ -646,7 +685,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
 - (void)toggleLegacyGlass {
     if (!_legacyGlass.enabled || !_redesigned.selected) return;
     [_legacyGlass setOn:!_legacyGlass.on animated:YES];
-    _legacyGlassCard.accessibilityValue = _legacyGlass.on ? @"On" : @"Off";
+    _legacyGlassCard.accessibilityValue = SGL(_legacyGlass.on ? @"On" : @"Off");
     [self refresh];
 }
 
@@ -659,7 +698,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
 
 - (void)refresh {
     UIButtonConfiguration *config = _primary.configuration;
-    NSString *title = self.needsRestart ? @"Restart Spotify" : @"Start listening";
+    NSString *title = SGL(self.needsRestart ? @"Restart Spotify" : @"Start listening");
     config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: tourFont(17, UIFontWeightSemibold)}];
     _primary.configuration = config;
 }
