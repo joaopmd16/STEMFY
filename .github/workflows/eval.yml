@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 6ed38b9f61c96c3d4cd272db5328bfbcba378f83, persist-credentials: false, path: src}
+        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -32,12 +32,12 @@ jobs:
   stems:
     strategy:
       fail-fast: false
-      matrix: {os: [macos-26, macos-15]}
+      matrix: {os: [macos-15-intel]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 6ed38b9f61c96c3d4cd272db5328bfbcba378f83, persist-credentials: false, path: src}
+        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -56,25 +56,38 @@ jobs:
           (one clean) & (one loud) & one modes; wait
           one holes
           cat main.txt groove.txt texture.txt clean.txt loud.txt modes.txt holes.txt
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false, path: tools}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/cache@v4
+        id: p
+        with: {path: pair, key: pair-1, enableCrossOsArchive: true}
+      - if: steps.p.outputs.cache-hit != 'true'
+        run: |
+          which ffmpeg || (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg) >/dev/null
+          pip install -q "torch==2.7.0" "torchaudio==2.7.0" --index-url https://download.pytorch.org/whl/cpu; pip install -q demucs librosa "numpy<2.4" certifi 2>&1 | tail -3
+          python tools/pair.py "$PWD/pair" 2>&1 | grep -E "PAIR|Error|error"; test -s pair/1.b
   pair:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    needs: prep
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: 6ed38b9f61c96c3d4cd272db5328bfbcba378f83, persist-credentials: false, path: src}
+        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
         with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
+      - uses: actions/cache/restore@v4
+        with: {path: pair, key: pair-1, enableCrossOsArchive: true, fail-on-cache-miss: true}
       - uses: actions/cache@v4
         with: {path: model, key: beat-1}
-      - run: |
-          which ffmpeg || brew install -q ffmpeg
-          python3 -m venv d; d/bin/pip install -q "torch==2.7.0" "torchaudio==2.7.0" demucs librosa "numpy<2.4" 2>&1 | tail -3
-          SSL_CERT_FILE=$(d/bin/python -c 'import certifi; print(certifi.where())') d/bin/python tools/pair.py "$PWD/pair" 2>&1 | grep -E "PAIR|Error|error" ; ls -la pair
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
@@ -88,7 +101,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 6ed38b9f61c96c3d4cd272db5328bfbcba378f83, persist-credentials: false, path: src}
+        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
@@ -98,3 +111,11 @@ jobs:
           src/harness/stem-deck/shots.sh "$U" "$PWD/shots" | tail -5
           tail -5 shots/log.txt
           cd shots; for f in *.jpg; do sips -Z 700 -s formatOptions 45 "$f" >/dev/null 2>&1; echo "SHOT $f $(base64 -i "$f" | tr -d '\n')"; done
+      - uses: actions/checkout@v5
+        with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', persist-credentials: false, path: was}
+      - run: |
+          cp src/harness/stem-deck/main.m src/harness/stem-deck/build.sh src/harness/stem-deck/shots.sh was/harness/stem-deck/
+          was/harness/stem-deck/build.sh 2>&1 | tail -3
+          U=$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for r in d for x in d[r]][0])')
+          was/harness/stem-deck/shots.sh "$U" "$PWD/shotswas" | tail -2
+          cd shotswas; for f in *alone.jpg *hot*.jpg *silent.jpg; do sips -Z 700 -s formatOptions 60 "$f" >/dev/null 2>&1; echo "WAS $f $(base64 -i "$f" | tr -d '\n')"; done
