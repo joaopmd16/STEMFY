@@ -220,7 +220,7 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 #define SGKeyStemMode @"spotifyglass.sing.stem"
 // How a part changed by hand is taken up: at the next bar (0), at the next beat (1) or at once (2). How much of each song plays
 // before the next one takes over: balanced, a minute (0); short, half of one (1); nearly all of it (2); or all, with no way over (3). In bars,
-// and by how the two songs go together (SGSingWindow.h); another choice counts from the next song on.
+// and by how the two songs go together (SGSingWindow.h); another choice has its mark at once, but for a way over that began already.
 // And the other song's key: brought to the nearest that goes with this one's (0), to the same (1), left as it is (2), or let go with its
 // speed, as a record's (3).
 // Whether what is done by hand waits for the beat, on until switched off, and for which: the bar (0), the beat (1), half of one (3), a
@@ -236,9 +236,12 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 #define SGKeyStemSwap @"spotifyglass.sing.stem.swap"
 #define SGKeyStemCross @"spotifyglass.sing.stem.cross"
 #define SGKeyStemKey @"spotifyglass.sing.stem.key"
+// What the parts of the next song do on the way over (SGSingRecipe.h's SGSingStrategy): as goes best (0), all take over (1), its drums and its
+// bass alone (2), or they only lie over this song's (3).
+#define SGKeyStemRecipe @"spotifyglass.sing.stem.recipe"
 // The song's stretch as the stem mode's player shows it, in seconds: where it is, where the next song comes in (-1 for nowhere) and
-// where that one takes over.
-typedef struct { BOOL known; double at, mark, to; } SGSingStemBar;
+// where that one takes over. `from`, the second of the song that it begins at.
+typedef struct { BOOL known; double at, mark, to, from; } SGSingStemBar;
 SGSingStemBar SGSingMashupBar(void);
 // The beat of what plays: the seconds from one to the next, and to the next one from now; NO before it is heard, and between two songs.
 BOOL SGSingMashupBeat(double *period, double *next);
@@ -261,6 +264,8 @@ void SGSingMashupSettingsChanged(void);
 // Not at the mark but from the next bar on, wherever that is: a finger that holds next. It begins once the next song's music is in
 // hand (OverNear), which is before that is asked for as a rule; NO takes the wish back.
 void SGSingMashupHurry(BOOL on);
+// The other way round: this song is not left at its mark, which goes further on, or away. For a mark that is still to come.
+void SGSingMashupStay(void);
 // The music of `uri`, a song to come, under the voice of the one that plays, which goes on as it was to its end; nil for that one whole
 // again. At this one's mark, or a while after, it goes over to that song. It is taken from the song's clip (SGSingClip.h), so it begins once that is ready: OverNear is how near it is, 0 to 1, and
 // -1 where the song has none. Clips says which songs are likely to be asked for next, so theirs are ready before.

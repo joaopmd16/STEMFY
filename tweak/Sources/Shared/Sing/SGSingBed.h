@@ -1,11 +1,13 @@
 // The way over to the next song, made in advance out of its clip and laid under the voice of the song that plays (SGSingMashup.m). Its
 // parts take the place of this song's one after another, each a quarter of the way after the last: its drums, from the cymbals down to the
 // kick, which goes over on a bar; its bass, at once on a bar; its melody, up out of the highs as this song's closes; and the voice at the
-// end, which is the next song itself (SGSingPass.h). The last two beats before that are without a low end: so its beat drops as it comes in. This song's voice is over all of it to there, while
+// end, which is the next song itself (SGSingPass.h). The last two beats before that have little of a low end: so its beat drops as it comes in. This song's voice is over all of it to there, while
 // the tempo glides to the next song's own; and some bars of that song follow at that, for as long as it is late. After Passable's transitions
 // (github.com/nikolaus018/passable, MIT License, Copyright (c) 2026 Nikolaus Marek), whose stretcher it goes through (SGSingStretch.h).
 #import <Foundation/Foundation.h>
 #import "SGSingClip.h"
+#import "SGSingPass.h"
+#import "SGSingRecipe.h"
 
 typedef struct {
     double rate, period;      // the engine's, and the frames of it from beat to beat of the song that plays
@@ -19,9 +21,19 @@ typedef struct {
     int phase;
     // Beats to where the tempo begins to go, and to where the next song comes in: up to there it is in the key that goes with the voice.
     int glide, join;
+    // What each part does (SGSingRecipe.h). One that only lies over this song's is thin, its low end and most of its middle taken off; one that stays
+    // out is silent, and this song's goes on, both to where the next song comes in; and one that leaves its place empty is silent while this song's goes.
+    SGSingAction does[kSGSingMashParts];
+    float layer[kSGSingMashParts];   // how loud a layer is, as a gain on what is left of it
+    float evens[kSGSingMashParts];   // by how much each part is louder than in its song, for the same part of the song that plays to be followed by one like it; 0 for as it is
     bool slides;              // that song comes in in this key too and goes back to its own by itself (SGSingEngineSetKey), so what follows is in it as well
     float gain;               // the loop's, to be as loud as the song that plays
 } SGSingBedPlan;
+
+// The next song's own of the parts this one keeps, for where that one's run out before their end: from `from` on, and only what the bed
+// itself has not of them.
+typedef struct { int16_t *sound[2]; uint64_t from, frames; } SGSingBedSpare;
+static inline bool SGSingBedStays(SGSingAction does) { return does == kSGSingLayers || does == kSGSingKeeps; }
 
 // Where each part has its turn in a way of that many bars, and what it takes of the quarter it has: half of that is `share` 0.5, and four bars
 // the most. `apart`, whether its drums and bass are told apart.
@@ -29,6 +41,17 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share);
 // The frames from the beginning of it to a beat, at the plan's rate; and the same beats of the song that plays to those frames.
 double SGSingBedPlace(const SGSingBedPlan *plan, double beat);
 double SGSingBedBeat(const SGSingBedPlan *plan, double frames);
+// The last beats' little of a low end, on a part whichever song it is of, at a frame of the bed.
+typedef struct { SGSingPass pass; double thins, drops; float rate; int part; bool begun; } SGSingBedBreath;
+void SGSingBedBreathes(SGSingBedBreath *breath, const SGSingBedPlan *plan, int part, double entry);
+static inline float SGSingBedBreathOf(SGSingBedBreath *breath, double at, float value) {
+    if (at <= breath->thins || at >= breath->drops) return value;
+    const float back = (float)fmin(1, (breath->drops - at) / (0.006 * breath->rate)), in = (float)fmin(1, (at - breath->thins) / (0.03 * breath->rate));
+    if (breath->part == kSGSingMashBass) return value * (1 - 0.65f * in * back);
+    if (!breath->begun) SGSingPassSet(&breath->pass, breath->part == kSGSingMashDrums ? 190 : 130, breath->rate), breath->begun = true;
+    return value + 0.7f * (SGSingPassHigh(&breath->pass, value) - value) * in * back;
+}
 // Into `bed`, whose loops are malloc'd and the caller's: all but the vocals, those `loop` has. `loop` is the clip's bars at the song's
 // tempo and in a key that goes with it. False without the memory. Any thread; it takes a phone some tenths of a second.
-bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan *plan, SGSingBase *bed);
+// `spare`, NULL or where what that is goes, malloc'd too: nothing where this song keeps no part.
+bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan *plan, SGSingBase *bed, SGSingBedSpare *spare);

@@ -27,6 +27,7 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         free(_song[c]);
         for (int p = 0; p < kSGSingMashParts; p++) free(parts[p][c]);
     }
+    free(sheet);
 }
 
 - (void)keepTo:(double)seconds {
@@ -89,9 +90,8 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
 - (void)hear {
     float *rest = malloc((size_t)frames * sizeof(float));
     if (rest) {
-        double sum = 0;
-        for (uint64_t i = 0; i < frames; i++) sum += (_song[0][i] + _song[1][i]) * (_song[0][i] + _song[1][i]) / 4;
-        self.loud = sqrt(sum / (double)frames);
+        for (uint64_t i = 0; i < frames; i++) rest[i] = (_song[0][i] + _song[1][i]) / 2;
+        self.loud = SGSingLoudness(rest, frames, kSGSingRate);
         for (uint64_t i = 0; i < frames; i++) {
             rest[i] = (_song[0][i] + _song[1][i]) / 2 - (parts[kSGSingMashVocals][0][i] + parts[kSGSingMashVocals][1][i]) * (0.5f / kSGSingLoopScale);
         }
@@ -109,6 +109,17 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
             }
             SGSingTonesAdd(&tones, piece, count, kSGSingRate);
         }
+        SGSingSheet *made = told && self.apart ? calloc(1, sizeof(SGSingSheet)) : NULL;
+        for (uint64_t from = 0; made && from < frames; from += 4096) {
+            static const int kOf[kSGSingSheetParts] = {kSGSingMashVocals, kSGSingMashDrums, kSGSingMashBass, kSGSingMashRest};
+            float room[kSGSingSheetParts][4096];
+            uint64_t count = MIN(4096, frames - from);
+            for (int p = 0; p < kSGSingSheetParts; p++) {
+                for (uint64_t i = 0; i < count; i++) room[p][i] = (parts[kOf[p]][0][from + i] + parts[kOf[p]][1][from + i]) * (0.5f / kSGSingLoopScale);
+            }
+            SGSingSheetAdd(made, (const float *const[]){room[0], room[1], room[2], room[3]}, from, count, kSGSingRate);
+        }
+        sheet = made;
         self.failed = !told;
         self.progress = 1;
         self.heard = told;

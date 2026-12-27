@@ -1,6 +1,5 @@
 #import <stdatomic.h>
 #import "SGSingBed.h"
-#import "SGSingPass.h"
 #import "SGSingStretch.h"
 
 static const double kPre = 0.05;            // seconds made ahead of the first beat, and of each place where one sound goes over into another
@@ -63,6 +62,15 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share) {
     plan->glide = MAX(0, plan->join - glides);
 }
 
+void SGSingBedBreathes(SGSingBedBreath *breath, const SGSingBedPlan *plan, int part, double entry) {
+    memset(breath, 0, sizeof *breath);
+    const double early = kEarly * plan->rate;
+    breath->part = part;
+    breath->rate = (float)plan->rate;
+    breath->thins = entry + SGSingBedPlace(plan, plan->join - plan->breaks) - early;
+    breath->drops = entry + SGSingBedPlace(plan, plan->join) - early;
+}
+
 static float loopAt(const int16_t *loop, uint64_t frames, double place) {
     place = fmod(place, (double)frames);
     if (place < 0) place += (double)frames;
@@ -76,8 +84,11 @@ static inline float ramp(double at, double from, double over) {
     return (float)fmax(0, fmin((at - from) / over, 1));
 }
 
-bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan *asked, SGSingBase *bed) {
-    const SGSingBedPlan plan = *asked;
+bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan *asked, SGSingBase *bed, SGSingBedSpare *spare) {
+    SGSingBedPlan plan = *asked;
+    if (plan.on) memset(plan.does, 0, sizeof plan.does);   // all of it is the next song's already
+    bool stays = false;
+    for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) stays |= loop->loop[p][0] && SGSingBedStays(plan.does[p]);
     const double ratio = plan.rate / kSGSingRate, to = ownPeriod(&plan), pre = round(kPre * plan.rate);
     const int glides = plan.join - plan.glide, all = (int)floor(((double)clip->frames - plan.first) / (4 * plan.own));
     int after = MIN(kAfter, 4 * all - glides) / 4 * 4;
@@ -91,12 +102,18 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     const uint64_t count = (uint64_t)llround((double)(frames - (uint64_t)llround(turns)) / ratio) + (uint64_t)lead + 2, bends = plan.slides ? count : MIN(count, (uint64_t)(lead + llround(glide) + lead));
     const bool shifts = fabs(plan.shift) > 0.01;
     memset(bed, 0, sizeof *bed);
+    // Three bars before the tempo goes and to a little past the end of it.
+    const uint64_t spareFrom = (uint64_t)fmax(0, turns - 12 * plan.period), spareTo = MIN(frames, (uint64_t)llround(joins + 0.05 * plan.rate)), spareFrames = spareTo - spareFrom;
+    if (spare) memset(spare, 0, sizeof *spare);
+    float *rests[kSGSingMashParts] = {NULL};
+    for (int p = kSGSingMashDrums; spare && stays && p < kSGSingMashParts; p++) if (loop->loop[p][0] && SGSingBedStays(plan.does[p])) rests[p] = calloc(2 * (size_t)spareFrames, sizeof(float));
+    float *const *const others = rests;
     __block atomic_bool failed = false;
     static const int kParts[] = {kSGSingMashRest, kSGSingMashDrums, kSGSingMashBass};
     dispatch_apply(3, DISPATCH_APPLY_AUTO, ^(size_t k) {
         const int p = kParts[k];
         if (!loop->loop[p][0]) return;
-        const bool drums = p == kSGSingMashDrums, stays = !drums && shifts && plan.slides;
+        const bool drums = p == kSGSingMashDrums, slid = !drums && shifts && plan.slides;
         float *room = calloc((size_t)(4 * count), sizeof(float)), *in = malloc(2 * (size_t)clip->frames * sizeof(float)), *other = ratio != 1 ? calloc(2 * (size_t)((double)count * ratio + 64), sizeof(float)) : NULL;
         for (int c = 0; c < 2; c++) bed->loop[p][c] = malloc((size_t)frames * sizeof(int16_t));
         if (!room || !in || (ratio != 1 && !other) || !bed->loop[p][0] || !bed->loop[p][1]) {
@@ -120,7 +137,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
             const int64_t as = llround(source(turn) - turn);
             for (int c = 0; c < 2; c++) {
                 for (uint64_t i = 0; i < count; i++) {
-                    float straight = stays ? 0 : ramp((double)i, turn - 0.03 * kSGSingRate, 0.025 * kSGSingRate);
+                    float straight = slid ? 0 : ramp((double)i, turn - 0.03 * kSGSingRate, 0.025 * kSGSingRate);
                     int64_t at = (int64_t)i + as;
                     float value = straight > 0 && at >= 0 && at < (int64_t)clip->frames ? parts[c][at] : 0, way = i < bends ? bent[c][i] : 0;
                     made[c][i] = way * (1 - straight) + value * straight;
@@ -138,19 +155,28 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
             const int64_t offset = llround(turns) - llround((double)lead * ratio);
             const double perBeat = (double)loop->frames / loop->beats, pace = perBeat / plan.period, phase = pre * pace - plan.phase * perBeat;
             const double early = kEarly * plan.rate, comes = pre + plan.turns[p] * plan.period - early, takes = plan.fades[p] ? plan.fades[p] * plan.period : 0.015 * plan.rate;
-            // Where it is without its low end, from and to.
-            const double thins = pre + SGSingBedPlace(&plan, plan.join - plan.breaks) - early, drops = joins - early;
+            const SGSingAction does = plan.does[p];
+            const float even = plan.evens[p] > 0 ? plan.evens[p] : 1, layer = plan.layer[p];
+            // What is left of a layer: a kit's cymbals, a bass's strings, a melody's air.
+            static const double kOver[kSGSingMashParts] = {0, 6000, 350, 800};
+            const double drops = joins - early;
             for (int c = 0; c < 2 && !failed; c++) {
-                SGSingPass opens = {0}, thin = {0};
+                SGSingPass opens = {0}, over800[2] = {{0}};
+                SGSingBedBreath breath;
+                SGSingBedBreathes(&breath, &plan, p, pre);
+                for (int k = 0; k < 2; k++) SGSingPassSet(&over800[k], kOver[p], plan.rate);
                 for (uint64_t i = 0; i < frames; i++) {
                     double at = (double)i;
                     float up = plan.on ? 1 : ramp(at, comes, takes), over = ramp(at, turns - 0.03 * plan.rate, 0.025 * plan.rate), value = 0;
-                    if (up > 0) {
+                    if (up > 0 || does != kSGSingSwaps) {
                         if (over < 1) value = (1 - over) * plan.gain * loopAt(loop->loop[p][c], loop->frames, at * pace - phase) * (1.0f / kSGSingLoopScale);
                         int64_t place = (int64_t)i - offset;
-                        // As loud as the song it is of by the time that comes in.
-                        if (over > 0 && place >= 0 && place < (int64_t)has) value += over * (plan.gain + (1 - plan.gain) * ramp(at, turns, lasts)) * next[c][place];
-                        if (plan.fades[p] && at < comes + takes + 0.015 * plan.rate) {
+                        if (over > 0 && place >= 0 && place < (int64_t)has) value += over * plan.gain * next[c][place];
+                        // Each part as loud as this song's own was, and as its own song has it by the time that comes in.
+                        value *= even + (1 - even) * ramp(at, turns, lasts);
+                        if (does != kSGSingSwaps) {
+                            // By itself below.
+                        } else if (plan.fades[p] && at < comes + takes + 0.015 * plan.rate) {
                             // From the top down, as this song's own closes to there; what is left below that comes on the beat it ends on.
                             if (i % 32 == 0) SGSingPassSet(&opens, SGSingCorner(drums, up), plan.rate);
                             value += (SGSingPassHigh(&opens, value) - value) * (1 - ramp(at, drums ? comes + takes : comes + 0.8 * takes, drums ? 0.015 * plan.rate : 0.2 * takes));
@@ -159,16 +185,14 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
                             value *= sinf(up * (float)M_PI_2);
                         }
                     }
-                    if (at > thins && at < drops) {
-                        const float back = 1 - ramp(at, drops - 0.006 * plan.rate, 0.006 * plan.rate);
-                        double way = ramp(at, thins, drops - thins);
-                        if (p == kSGSingMashBass) {
-                            value *= 1 - ramp(at, thins, 0.02 * plan.rate) * back;
-                        } else {
-                            if (i % 32 == 0) SGSingPassSet(&thin, drums ? 200 * pow(1400 / 200.0, way) : 80 * pow(350 / 80.0, way), plan.rate);
-                            float high = SGSingPassHigh(&thin, value);
-                            value += (high - value) * ramp(at, thins, 0.01 * plan.rate) * back;
-                        }
+                    value = SGSingBedBreathOf(&breath, at, value);
+                    if (does != kSGSingSwaps) {
+                        const float whole = value, all = ramp(at, drops - 0.006 * plan.rate, 0.012 * plan.rate);
+                        float lies = 0;
+                        // Twice through, so that nothing of a kick or a low end is left in it.
+                        if (does == kSGSingLayers) lies = layer * SGSingPassHigh(&over800[1], SGSingPassHigh(&over800[0], whole)) * sinf(ramp(at, comes, fmax(takes, 8 * plan.period)) * (float)M_PI_2);
+                        value = lies * (1 - all) + whole * all;
+                        if (others[p] && i >= spareFrom && i < spareTo) others[p][(uint64_t)c * spareFrames + i - spareFrom] = whole - value;
                     }
                     bed->loop[p][c][i] = (int16_t)(fmaxf(-1.99f, fminf(value, 1.99f)) * kSGSingLoopScale);
                 }
@@ -178,8 +202,21 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
         free(in);
         free(other);
     });
+    if (spare && stays && !failed) {
+        for (int c = 0; c < 2; c++) {
+            if (!(spare->sound[c] = calloc((size_t)spareFrames, sizeof(int16_t)))) failed = true;
+            for (uint64_t i = 0; i < spareFrames && spare->sound[c]; i++) {
+                float sum = 0;
+                for (int p = 0; p < kSGSingMashParts; p++) if (rests[p]) sum += rests[p][(uint64_t)c * spareFrames + i];
+                spare->sound[c][i] = (int16_t)(fmaxf(-1.99f, fminf(sum, 1.99f)) * kSGSingLoopScale);
+            }
+        }
+        spare->from = spareFrom, spare->frames = spareFrames;
+    }
+    for (int p = 0; p < kSGSingMashParts; p++) free(rests[p]);
     if (failed) {
         for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(bed->loop[p][c]), bed->loop[p][c] = NULL;
+        if (spare) free(spare->sound[0]), free(spare->sound[1]), memset(spare, 0, sizeof *spare);
         return false;
     }
     // At its end, where it goes round, the bars just before where it goes on lead into it.
@@ -208,6 +245,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
         const bool drums = p == kSGSingMashDrums;
         bed->closes[p] = plan.turns[p], bed->closed[p] = plan.turns[p] + plan.fades[p];
         bed->turns[p] = drums ? bed->closed[p] : plan.turns[p];
+        if (SGSingBedStays(plan.does[p])) bed->turns[p] = bed->closes[p] = bed->closed[p] = plan.join;
     }
     return true;
 }

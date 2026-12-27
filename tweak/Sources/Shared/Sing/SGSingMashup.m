@@ -26,6 +26,7 @@
 #import "SGSingEngine.h"
 #import "SGSingMashup.h"
 #import "SGSingPass.h"
+#import "SGSingRecipe.h"
 #import "SGSingStart.h"
 #import "SGSingStretch.h"
 #import "SGSingTones.h"
@@ -38,7 +39,8 @@ static const double kSettles = 3;                           // seconds between l
 static const double kSettledOver = 8;
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
 static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
-static const double kGetsSought = 1.8;                       // and this much sooner where it is to be sought in
+static const double kGetsSought = 1.8;                       // and this much sooner where it is to be sought in, with a bar more for its voice
+static const double kMostLead = 2.6;                        // seconds of that bar at the most
 static const double kLeastMash = 8;                         // seconds of a mashup by hand before it goes over to the song under it
 static const double kNamedAfter = 2;                       // seconds into this song's wait for the next one's lyrics
 static const double kSeekWithin = 3;                        // seconds that seek has to be carried out in
@@ -76,9 +78,11 @@ NSNotificationName const SGSingMashupDidChangeNotification = @"SGSingMashupDidCh
 @implementation SGSingLoop {
 @public
     SGSingBase base;
+    SGSingBedSpare spare;
 }
 - (void)dealloc {
     for (int p = 0; p < kSGSingMashParts && !_owner; p++) free(base.loop[p][0]), free(base.loop[p][1]);
+    free(spare.sound[0]), free(spare.sound[1]);
 }
 @end
 
@@ -90,6 +94,8 @@ static double sg_progress;
 static BOOL sg_failed, sg_fourParts, sg_byHand;
 static NSString *sg_going;           // the song the way over is to, nil with none under way
 static unsigned sg_next;             // the parts that are the next song's by now, as heard, a bit each
+static unsigned sg_lies, sg_gone;    // the ones it lies over, and the ones that left their place empty
+static int sg_will[kSGSingMashParts] = {-1, -1, -1, -1};   // what each does on the way over that is made or under way, an SGSingAction, -1 for none
 static unsigned sg_off;              // the parts of one song alone turned off
 static unsigned sg_parts;            // from the loop, a bit each
 static SGSingEngine *sg_mixes;
@@ -119,11 +125,13 @@ static struct {
 static CFAbsoluteTime sg_moved;
 // What notes its music and its voice have, over all of it that was heard, whatever was sought in it.
 static SGSingTones sg_music, sg_voice;
+static SGSingSheet *sg_sheet;        // and what each of its parts is like
 static NSString *sg_tonesOf;
 static double sg_shifted;            // what the loop under it was shifted by, and when that was looked at again
 static CFAbsoluteTime sg_shiftedAt;
 static BOOL sg_rekeys;               // the key asked for is another one now
 static NSInteger sg_keySet;          // the settings as they were last taken up
+static NSInteger sg_recipeSet;
 static unsigned sg_partsSet;
 static SGSingLoop *sg_loop;          // the one that plays, or is to
 static NSMutableArray<SGSingLoop *> *sg_loops;
@@ -179,10 +187,11 @@ static SGSingBedPlan sg_bedPlan;
 static int sg_bedBars;
 static BOOL sg_bedMaking, sg_underMaking;
 static double sg_bedEntry;                              // the bed's first beat, in its frames
-static unsigned sg_turned;                              // the parts of it that had their turn, a bit each
+static unsigned sg_turned, sg_layered, sg_emptied;      // the parts of it that had their turn, a bit each: taken over, lain over, and left
 // This song's voice from where the tempo goes on, taken along with it: from 0.05 s before there, both channels, `sg_rideFrames` each.
 static NSMutableData *sg_ride;
 static uint64_t sg_rideFrames;
+static NSMutableData *sg_rideKept;                      // and the parts this song keeps to the end, together
 static SGSingLoop *sg_rideOf;                           // the bed it goes with
 static BOOL sg_rides;                                   // and it is in the tail
 static int sg_paced;                                    // of a way over: 1 on its way to the next song's tempo, 2 with the bed itself going there
@@ -196,13 +205,15 @@ static BOOL sg_late;                                    // past the mark with th
 // What is known of songs before they are heard, by URI (SGSingStart.h); and where the one that is coming is come into: sought there once
 // Spotify has it.
 static NSMutableDictionary<NSString *, SGSingOutline *> *sg_outlines;
-// The length chosen as this song began, which it keeps: another is the next song's. -1 for not taken up yet.
+// The length the way over was made for, which that keeps once it began; until then another choice is taken up at once. -1 for not taken up yet.
 static NSInteger sg_howKept = -1;
+static double sg_stays;                                 // seconds this song's stretch is longer by, as it was told to stay at its mark
+static BOOL sg_staysOn;                                 // and with no stretch to be longer, to its end
 // The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
 // over is made.
 static struct { BOOL known, song, clip, outline; NSInteger how; int looks; SGSingWindow window; } sg_window;
 static NSString *sg_windowFor;
-static double sg_startAt;
+static double sg_startAt, sg_leads;                     // and how much sooner than there, a bar for its voice, 0 for none
 static CFAbsoluteTime sg_soughtAt;
 // The lines of the song that plays, from where to where each is sung, in seconds of it: a way over ends between two.
 static NSArray<NSNumber *> *sg_lines;
@@ -224,6 +235,10 @@ typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
 // the voice at the end.
 static const Way kWay = {{2, 0, 0.25, 0.5}, {2, 0.06, 0.004, 0.2}};
 static const float kHeadroom = 0.22f;
+// How loud the next song may come in for the one before to be followed by one as loud; and its voice: in the bar before its first one up to a
+// third of itself, and up from there over some bars, as this one's leaves a bar before that.
+static const float kLeastEnters = 0.5f, kMostEnters = 1.3f, kSings = 0.34f;
+static const int kLoudOver = 8;      // bars it takes from there to be as loud as it is
 static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;
 static double sg_joins;              // where in the tail the new song was to come in
@@ -264,17 +279,20 @@ static unsigned nextParts(void) {
     return sg_now == SGSingStemMixed ? all & ~sg_mask : 0;
 }
 
+static unsigned lying(void) { return (sg_now == SGSingStemOver && sg_auto) || (sg_now == SGSingStemCrossing && sg_blend) ? sg_layered : 0; }
+static unsigned emptied(void) { return (sg_now == SGSingStemOver && sg_auto) || (sg_now == SGSingStemCrossing && sg_blend) ? sg_emptied : 0; }
+
 static void say(double progress, BOOL failed) {
     static double said = -1;
     static BOOL saidFailed;
     SGSingStemPhase phase = sg_now;
     static SGSingStemPhase saidPhase = -1;
     static NSUInteger saidRun;
-    unsigned mask = sg_mask, next = nextParts();
+    unsigned mask = sg_mask, next = nextParts(), lies = lying(), gone = emptied();
     NSString *going = sg_goesTo;
-    static unsigned saidMask, saidNext;
-    if (saidRun == sg_running && fabs(progress - said) < 0.02 && (progress < 1 || said >= 1) && failed == saidFailed && phase == saidPhase && mask == saidMask && next == saidNext) return;
-    said = progress, saidFailed = failed, saidPhase = phase, saidRun = sg_running, saidMask = mask, saidNext = next;
+    static unsigned saidMask, saidNext, saidLies, saidGone;
+    if (saidRun == sg_running && fabs(progress - said) < 0.02 && (progress < 1 || said >= 1) && failed == saidFailed && phase == saidPhase && mask == saidMask && next == saidNext && lies == saidLies && gone == saidGone) return;
+    said = progress, saidFailed = failed, saidPhase = phase, saidRun = sg_running, saidMask = mask, saidNext = next, saidLies = lies, saidGone = gone;
     onMain(^{
         sg_state = progress >= 1 || phase != SGSingStemAlone ? SGSingMashupOn : SGSingMashupGathering;
         sg_phase = phase;
@@ -282,6 +300,7 @@ static void say(double progress, BOOL failed) {
         sg_failed = failed;
         sg_parts = mask;
         sg_next = next;
+        sg_lies = lies, sg_gone = gone;
         sg_going = going;
         if (phase == SGSingStemAlone) sg_base = nil;
         if (phase != SGSingStemOver || !sg_byHand) sg_fader = 0, atomic_store(&sg_faded, false);
@@ -433,6 +452,7 @@ static void take(SGSingEnginePlace at) {
         sg_tonesOf = sg_uri;
         memset(&sg_music, 0, sizeof sg_music);
         memset(&sg_voice, 0, sizeof sg_voice);
+        if (sg_sheet) memset(sg_sheet, 0, sizeof *sg_sheet);
     }
     while (at.ready > sg_song.keptTo) {
         uint64_t count = MIN(at.ready - sg_song.keptTo, 8192);
@@ -462,11 +482,16 @@ static void take(SGSingEnginePlace at) {
             sg_rest[sg_song.heard + i] = (song[0][i] - parts[0][0][i] + song[1][i] - parts[0][1][i]) / 2;
         }
         // Its notes, those of the music without the drums, which have none.
+        static float mono[3][8192];
         float *voice = room[2], *music = room[4];
         for (uint64_t i = 0; i < count; i++) {
             voice[i] = (parts[0][0][i] + parts[0][1][i]) / 2;
-            music[i] = sg_rest[sg_song.heard + i] - (sg_apart ? (room[4][i] + room[5][i]) / 2 : 0);
+            mono[0][i] = sg_apart ? (room[4][i] + room[5][i]) / 2 : 0;
+            mono[1][i] = sg_apart ? (room[6][i] + room[7][i]) / 2 : 0;
+            music[i] = sg_rest[sg_song.heard + i] - mono[0][i];
+            mono[2][i] = music[i] - mono[1][i];
         }
+        if (sg_sheet && sg_apart) SGSingSheetAdd(sg_sheet, (const float *const[]){voice, mono[0], mono[1], mono[2]}, sg_song.keptTo, count, sg_rate);
         SGSingTonesAdd(&sg_voice, voice, count, sg_rate);
         SGSingTonesAdd(&sg_music, music, count, sg_rate);
         sg_song.heard += count;
@@ -638,8 +663,9 @@ static void alone(void) {
     sg_bed = nil;
     sg_ride = nil;
     sg_rideOf = nil;
-    sg_turned = 0;
-    sg_startAt = 0;
+    sg_rideKept = nil;
+    sg_turned = sg_layered = sg_emptied = 0;
+    sg_startAt = sg_leads = 0;
     sg_goesTo = nil;
     sg_aim = 0;
     sg_late = NO;
@@ -655,6 +681,7 @@ static void alone(void) {
     sg_asked = NO;
     sg_loop = nil;
     SGSingEngineSetBase(sg_engine, NULL);
+    onMain(^{ for (int p = 0; p < kSGSingMashParts; p++) sg_will[p] = -1; });
 }
 
 // Seconds into the song that plays at a position of the engine's, and back.
@@ -667,10 +694,11 @@ enum { kNoMix = 3 };
 static NSInteger kindOfMix(void) {
     // While the model is on its way (a minute after each install) there are no parts to go over with, and no mark to go by unused.
     if (!atomic_load(&sg_may) && sg_now == SGSingStemAlone && !sg_auto) return kNoMix;
+    if (sg_staysOn && sg_now == SGSingStemAlone && !sg_auto) return kNoMix;
     NSInteger how = setting(SGKeyStemCross);
     if (how < 0 || how > 3) how = 0;
-    // One song goes on to the next as it began to: another length counts from there on. Off, there is nothing to go on with.
-    if (sg_howKept < 0 || sg_howKept == kNoMix) sg_howKept = how;
+    // Two songs that go together end as they began; until then another choice has its mark at once.
+    if (sg_howKept < 0 || (!sg_auto && (sg_now == SGSingStemAlone || sg_now == SGSingStemOver))) sg_howKept = how;
     return sg_howKept;
 }
 
@@ -715,7 +743,7 @@ static SGSingWindow windowNow(NSInteger how) {
     const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
     if (same || made) return sg_window.window;
     const SGSingPair pair = pairNow();
-    const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay);
+    const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay + (stretched(how) && setting(SGKeyStemStart) == 0 ? fmin(240 / (pair.bpm > 0 ? pair.bpm : 120), kMostLead) : 0));
     const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
     sg_window.known = YES, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
     sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
@@ -773,8 +801,17 @@ static double startNext(void) {
     return next && stretched(kindOfMix()) && setting(SGKeyStemStart) == 0 ? sg_outlines[next].start : 0;
 }
 
+// And a bar of that song before there, for its voice to be heard coming: 0 where there is none.
+static double leadNext(void) {
+    const double start = startNext(), bpm = sg_outlines[nextOne() ?: @""].bpm;
+    SGSingClip *clip = clipOf(nextOne());
+    double bar = bpm > 0 ? 240 / bpm : clip.heard ? 4 * clip->pulse.period / kSGSingRate : 0;
+    if (bar > kMostLead) bar /= 2;
+    return start - bar > 0.5 ? bar : 0;
+}
+
 // The seconds before the end of this song's stretch the next one is asked for.
-static double readyIn(void) { return (kGetsReady + (startNext() > 0 ? kGetsSought : 0)) * fmax(1, SGSingEnginePace(sg_engine)); }
+static double readyIn(void) { return (kGetsReady + (startNext() > 0 ? kGetsSought + leadNext() : 0)) * fmax(1, SGSingEnginePace(sg_engine)); }
 
 // Whether a mashup by hand is heard, whose song is the one to go over to.
 static BOOL mashed(void) {
@@ -831,6 +868,44 @@ static void leaveOff(int16_t *const voice[2], uint64_t frames, uint64_t lo, uint
     free(sent);
 }
 
+// The parts of a plan that this song keeps to the end.
+static unsigned keptBy(const SGSingBedPlan *plan) {
+    unsigned parts = 0;
+    for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) if (!plan->on && SGSingBedStays(plan->does[p])) parts |= 1u << p;
+    return parts;
+}
+
+// Some of this song's parts from one position to another over what is in `sound`, whose first frame is at the position `zero`.
+static BOOL layParts(SGSingEnginePlace at, unsigned which, uint64_t from, uint64_t to, double zero, float loud, int16_t *const sound[2], uint64_t frames) {
+    static float room[8][8192];
+    float *song[2] = {room[0], room[1]}, *parts[3][2] = {{room[2], room[3]}, {room[4], room[5]}, {room[6], room[7]}};
+    const float v = which & kV ? loud : 0, d = which & kD ? loud : 0, b = which & kB ? loud : 0, r = which & kR ? loud : 0;
+    while (from < to) {
+        const uint64_t count = MIN(to - from, 8192), into = (uint64_t)llround((double)from - zero);
+        if (into + count > frames || !SGSingEngineCopy(sg_engine, at.generation, from, count, song, parts, sg_apart ? 3 : 1)) return NO;
+        for (int c = 0; c < 2; c++) {
+            for (uint64_t i = 0; i < count; i++) {
+                const float voice = parts[0][c][i], hits = sg_apart ? parts[1][c][i] : 0, low = sg_apart ? parts[2][c][i] : 0;
+                sound[c][into + i] = packed(sound[c][into + i] * (1.0f / kSGSingLoopScale) + v * voice + d * hits + b * low + r * (song[c][i] - voice - hits - low));
+            }
+        }
+        from += count;
+    }
+    return YES;
+}
+
+// A ride (makeRide) in the place of what is in `sound` from `begins` + `lead` on, into which it goes over just before there.
+static void layRide(NSData *ride, uint64_t rides, uint64_t begins, uint64_t lead, float loud, int16_t *const sound[2], uint64_t frames) {
+    const uint64_t over = (uint64_t)(0.02 * sg_rate);
+    for (int c = 0; c < 2; c++) {
+        const float *from = (const float *)ride.bytes + (uint64_t)c * rides;
+        for (uint64_t i = lead - over; i < rides && begins + i < frames; i++) {
+            const float in = fminf(1, (float)(i - (lead - over)) / (float)over), was = i < lead ? sound[c][begins + i] * (1.0f / kSGSingLoopScale) : 0;
+            sound[c][begins + i] = packed(was * (1 - in) + loud * from[i] * in);
+        }
+    }
+}
+
 // The rest of the two together: the bed that is heard already, and under its voices' place all that is left of this song, as far as that
 // is separated: its drums, its bass and its melody to where they have their turn, and its voice to where that is over, through the glide where
 // there was the time to take it along.
@@ -855,31 +930,24 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
     if ((double)first < zero) first = (uint64_t)ceil(zero);
     const double from0 = zero + bed->entry;             // and of its first beat
     const uint64_t spare = (uint64_t)(0.05 * sg_rate), ready = at.ready > spare ? at.ready - spare : 0, glides = (uint64_t)llround(bed->entry + SGSingBedPlace(&plan, plan.glide));
-    const uint64_t goes = (uint64_t)fmax(0, zero + (double)glides), over = (uint64_t)(0.02 * sg_rate);
+    const uint64_t goes = (uint64_t)fmax(0, zero + (double)glides);
     sg_rides = sg_ride && sg_rideOf == tail.owner && ready >= goes && first + spare < goes;
     static float room[8][8192];
     float *song[2] = {room[0], room[1]}, *parts[3][2] = {{room[2], room[3]}, {room[4], room[5]}, {room[6], room[7]}};
     uint64_t last = MIN(goes, ready);
+    // What was made to go along with the tempo begins 0.05 s before that goes, over which the one goes over into the other.
+    const uint64_t lead = (uint64_t)(0.05 * sg_rate), begins = glides > lead ? glides - lead : 0;
+    const float trim = SGSingEngineTrim(sg_engine);
+    const unsigned keeps = sg_apart ? keptBy(&plan) : 0;
     if (last > first + (uint64_t)(0.3 * sg_rate)) {
-        for (uint64_t from = first; from < last;) {
-            uint64_t count = MIN(last - from, 8192), to = (uint64_t)llround((double)from - zero);
-            if (to + count > frames || !SGSingEngineCopy(sg_engine, at.generation, from, count, song, parts, 1)) return nil;
-            for (int c = 0; c < 2; c++) for (uint64_t i = 0; i < count; i++) voice[c][to + i] = packed(parts[0][c][i]);
-            from += count;
-        }
+        if (!layParts(at, kV, first, last, zero, trim, voice, frames)) return nil;
         uint64_t ends = MIN((uint64_t)llround((double)last - zero), frames);
         if (sg_rides) {
-            // What was made begins 0.05 s before the tempo goes, over which the one goes over into the other.
-            const uint64_t lead = (uint64_t)(0.05 * sg_rate), begins = glides - lead;
-            const float *ride = sg_ride.bytes;
-            for (int c = 0; c < 2; c++) {
-                for (uint64_t i = lead - over; i < sg_rideFrames && begins + i < frames; i++) {
-                    float in = fminf(1, (float)(i - (lead - over)) / (float)over), was = i < lead ? voice[c][begins + i] * (1.0f / kSGSingLoopScale) : 0;
-                    voice[c][begins + i] = packed(was * (1 - in) + ride[(uint64_t)c * sg_rideFrames + i] * in);
-                }
-            }
+            layRide(sg_ride, sg_rideFrames, begins, lead, trim, voice, frames);
             ends = MIN(begins + sg_rideFrames, frames);
         }
+        // The last bar is for its echo, and for the next song's voice to be heard coming.
+        ends = MIN(ends, (uint64_t)llround(bed->entry + SGSingBedPlace(&plan, plan.join - 4)) + (uint64_t)(0.05 * sg_rate));
         // A line that would be cut by the end is not begun, where that leaves no more than two bars without a voice.
         if (sg_lines.count && [sg_linesOf isEqualToString:sg_uri]) {
             const double end = SGSingBedBeat(&plan, (double)ends - bed->entry);
@@ -888,7 +956,35 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
                 if (starts < end - 0.3 && stops > end + 0.3 && starts > end - 8 && starts > 1) ends = MIN(ends, (uint64_t)llround(bed->entry + SGSingBedPlace(&plan, starts) - 0.03 * sg_rate));
             }
         }
+        // It gives way over its last two bars, a little.
+        const double ducks = fmax(0, (double)ends - 8 * bed->period);
+        for (int c = 0; c < 2; c++) for (uint64_t i = (uint64_t)ducks; i < ends; i++) voice[c][i] = (int16_t)(voice[c][i] * (1 - 0.3f * (float)(((double)i - ducks) / ((double)ends - ducks))));
         leaveOff(voice, frames, (uint64_t)llround((double)first - zero), (uint64_t)llround(now - zero) + (uint64_t)(0.3 * sg_rate), ends, sg_rides ? plan.own * plan.rate / kSGSingRate : bed->period);
+    }
+    // The parts it keeps to where the next song comes in, along with the tempo as its voice is; what is missing of them by then, that song's own.
+    if (keeps && last > first) {
+        NSMutableData *stays = [NSMutableData dataWithLength:2 * (size_t)frames * sizeof(int16_t)];
+        if (!stays) return nil;
+        int16_t *const kept[2] = {stays.mutableBytes, (int16_t *)stays.mutableBytes + frames};
+        if (!layParts(at, keeps, first, last, zero, trim, kept, frames)) return nil;
+        double until = (double)last - zero;
+        if (sg_rides && sg_rideKept) {
+            layRide(sg_rideKept, sg_rideFrames, begins, lead, trim, kept, frames);
+            until = (double)(begins + sg_rideFrames);
+        }
+        const double early = kEarly * sg_rate, drops = bed->entry + SGSingBedPlace(&plan, plan.join) - early, fades = 0.012 * sg_rate;
+        const SGSingBedSpare *spare = &((SGSingLoop *)(sg_loop.owner ?: sg_loop))->spare;
+        double gives = drops;
+        if (until < drops + fades) gives = fmax((double)spare->from + fades, bed->entry + SGSingBedPlace(&plan, floor(SGSingBedBeat(&plan, until - fades - bed->entry) + 1e-6)) - early);
+        for (int c = 0; c < 2; c++) {
+            for (uint64_t i = 0; i < frames; i++) {
+                const float out = (float)fmax(0, fmin((gives + fades - (double)i) / fades, 1));
+                float sum = out * kept[c][i];
+                if (out < 1 && gives < drops && spare->sound[c] && i >= spare->from && i < spare->from + spare->frames) sum += (1 - out) * spare->sound[c][i - spare->from];
+                if (sum != 0) voice[c][i] = packed((voice[c][i] + sum) * (1.0f / kSGSingLoopScale));
+            }
+        }
+        if (gives < drops) SGLog(@"stems: what this song keeps is there to %.1f s before its end, and the next one's own from there on", (drops - gives) / sg_rate);
     }
     // Its drums, its bass and its melody, down as the engine takes them down (mashGains, closeParts).
     const double early = kEarly * sg_rate, cuts = 0.018 * sg_rate;
@@ -896,7 +992,8 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
     for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
         turns[p] = from0 + bed->turns[p] * bed->period - early;
         fades[p] = p == kSGSingMashRest ? fmax(cuts, plan.fades[p] * bed->period) : cuts;
-        over0 = fmax(over0, turns[p] + fades[p]);
+        if (keeps >> p & 1) turns[p] = 0, fades[p] = cuts;   // in there already
+        else over0 = fmax(over0, turns[p] + fades[p]);
     }
     const uint64_t gone = (uint64_t)fmax(0, ceil(over0)), until = MIN(gone, ready);
     const double cut = until < gone ? 0.4 * sg_rate : 0;
@@ -908,7 +1005,7 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
             const double place = (double)(from + i);
             float loud[kSGSingMashParts];
             for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
-                loud[p] = place <= turns[p] ? 1 : cosf((float)(fmin(1, (place - turns[p]) / fades[p]) * M_PI_2));
+                loud[p] = keeps >> p & 1 ? 0 : trim * (place <= turns[p] ? 1 : cosf((float)(fmin(1, (place - turns[p]) / fades[p]) * M_PI_2)));
                 if (cut > 0) loud[p] *= (float)fmin(1, ((double)until - place) / cut);
             }
             float in[2];
@@ -982,6 +1079,7 @@ static SGSingLoop *restOfSong(SGSingEnginePlace at, SGSingLeave how, double *joi
     loop->base.period = sg_song.period;
     loop->base.beat = begins;
     loop->base.generation = at.generation;
+    loop->base.gain = SGSingEngineTrim(sg_engine);
     // Round again it goes from the first bar that is there from its beginning on, eight at the most.
     double whole = (double)frames - bar * ceil(fmax(0, (double)have - begins) / bar - 0.001);
     loop->base.again = whole >= bar ? fmin(whole, 8 * bar) : 0;
@@ -1006,19 +1104,67 @@ static float *monoOf(const SGSingBase *base) {
     return mono;
 }
 
+// The next song's voice in the last bar before its first one: quiet, and coming up to where the song itself has it from there on, at the tempo
+// and in the key that the tail is in by then. Into the tail's own voice; NO where that bar is not separated, or is about to be played.
+static BOOL singAhead(SGSingLoop *tail, SGSingLoop *into, double entry, double ahead, float loud) {
+    const SGSingBedPlan plan = sg_bedPlan;
+    const SGSingBase *bed = &tail->base;
+    const double period = sg_song.period, beats = fmin(4, ahead / period), first = plan.join - beats;
+    const uint64_t frames = bed->frames, lead = (uint64_t)(0.05 * sg_rate), up = (uint64_t)llround(beats * period);
+    const double begins = bed->entry + SGSingBedPlace(&plan, first), ends = bed->entry + SGSingBedPlace(&plan, plan.join) - kEarly * sg_rate;
+    const SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
+    if (beats < 0.4 || at.generation != sg_song.generation || at.ready < (uint64_t)entry + lead || entry < (double)(at.base + up)) return NO;
+    if (SGSingEngineLoopPlace(sg_engine) * (double)frames > begins - 4.2 * bed->period) return NO;
+    const uint64_t from = (uint64_t)llround(entry) - up, before = MIN(lead, from - at.base), has = before + up + lead, made = (uint64_t)llround(ends - begins);
+    float *room = malloc((size_t)(6 * has + 2 * made) * sizeof(float));
+    if (!room) return NO;
+    float *song[2] = {room, room + has}, *parts[1][2] = {{room + 2 * has, room + 3 * has}}, *const out[2] = {room + 6 * has, room + 6 * has + made};
+    BOOL done = SGSingEngineCopy(sg_engine, at.generation, from - before, has, song, parts, 1);
+    const float *const voice[2] = {parts[0][0], parts[0][1]};
+    done = done && SGSingStretchMelody(voice, has, ^double(double frame) {
+        return (double)before + (SGSingBedBeat(&plan, begins - bed->entry + frame) - first) * period;
+    }, plan.shift, out, made, sg_rate);
+    if (done) {
+        into.voice = [tail.voice mutableCopy];
+        done = into.voice != nil;
+    }
+    for (int c = 0; done && c < 2; c++) {
+        int16_t *sound = (int16_t *)into.voice.mutableBytes + (uint64_t)c * frames;
+        const uint64_t place = (uint64_t)llround(begins);
+        for (uint64_t i = 0; i < made && place + i < frames; i++) {
+            const float rises = kSings * sinf((float)i / (float)made * (float)M_PI_2), leaves = fminf(1, (float)(made - i) / (0.015f * (float)sg_rate));
+            sound[place + i] = packed(sound[place + i] * (1.0f / kSGSingLoopScale) + loud * rises * leaves * out[c][i]);
+        }
+        into->base.loop[kSGSingMashVocals][c] = sound;
+    }
+    free(room);
+    return done;
+}
+
+// The next song comes in as loud as what it follows, and from there to as loud as it is, over some bars.
+static void comeUp(float enters) {
+    const double bars = kLoudOver * 4 * sg_song.period / sg_rate;
+    SGSingEngineSetTrim(sg_engine, 1, fmax(0.15, fabs(20 * log10(fmax(enters, 0.1))) / fmax(bars, 6)));
+}
+
 // The tail's bars at the new song's tempo and key, and on the way there.
 static void meet(void) {
     SGSingLoop *tail = sg_loop;
     if (sg_blend) {
         // By its end it is at the new song's tempo and in its key: that song comes in there, a bar of its own on a bar of it, and takes
         // each part over on the first beat of that bar.
-        const double enters = sg_joins * (double)tail->base.frames, bar = 4 * sg_song.period, ahead = fmax(0, fmod(sg_song.beat - (double)sg_song.start, bar));
+        const double enters = sg_joins * (double)tail->base.frames, bar = 4 * sg_song.period;
+        double ahead = fmod(sg_song.beat - (double)sg_song.start, bar);
+        if (ahead < 0) ahead += bar;
+        // Gone into a bar sooner than where it is to come in, it does on the bar after that.
+        if (sg_leads > 0) ahead += fmax(0, ceil((sg_leads * sg_rate - ahead) / bar - 0.06)) * bar;
+        const double entry = (double)sg_song.start + ahead;
         SGSingLoop *last = [SGSingLoop new];
         last.owner = tail.owner ?: tail;
         last.voice = tail.voice;
         last->base = tail->base;
         last->base.entry = enters;
-        last->base.beat = sg_song.beat;
+        last->base.beat = entry;
         last->base.period = sg_song.period;
         last->base.beats = (double)tail->base.frames / sg_song.period;
         last->base.from = sg_song.start;
@@ -1026,7 +1172,14 @@ static void meet(void) {
         memset(last->base.turns, 0, sizeof last->base.turns);
         memset(last->base.closes, 0, sizeof last->base.closes);
         memset(last->base.closed, 0, sizeof last->base.closed);
-        last->base.alone = fabs(sg_bedPlan.shift) >= 0.3;
+        last->base.alone = true;
+        const float loud = fmaxf(kLeastEnters, fminf(sg_bedPlan.gain, kMostEnters));
+        const double seconds = bar / sg_rate;
+        last->base.enters = loud;
+        last->base.sings = kSings;
+        last->base.singsOver = (float)((seconds > 2.4 ? 2 : seconds < 1.6 ? 4 : 3) * bar);
+        const BOOL sings = singAhead(tail, last, entry, ahead, loud);
+        comeUp(loud);
         keep(last);
         sg_loop = last;
         sg_cut = NO;
@@ -1045,9 +1198,13 @@ static void meet(void) {
         setMask(0, 4);
         const SGSingBase *only = &last->base;
         SGSingEngineSetSteps(sg_engine, &only, 1);
-        SGLog(@"stems: the next song comes in at its own %.1f beats a minute, %.2f s of it before its first bar, %+.2f semitones from its key", 60 * sg_rate / sg_song.period, ahead / sg_rate, slides ? sg_bedPlan.shift : 0);
+        SGLog(@"stems: the next song comes in at its own %.1f beats a minute, %.2f s of it before its first bar%s, %+.2f semitones from its key, at %.2f of how loud it is", 60 * sg_rate / sg_song.period, ahead / sg_rate,
+              sings ? " with its voice heard coming" : "", slides ? sg_bedPlan.shift : 0, loud);
         return;
     }
+    const double after = loudness(sg_rest, sg_song.heard);
+    const float comes = sg_loudOf > 0 && after > 0 ? (float)fmax(kLeastEnters, fmin(sg_loudOf * tail->base.gain / after, kMostEnters)) : 1;
+    comeUp(comes);
     double own = SGSingFoldPeriod(tail->base.period, sg_song.period), beats = round((double)tail->base.frames / own), off = sg_song.period / own - 1;
     // Half as many beats for a song felt at half the tempo: whole bars all the same.
     if (fabs(remainder(beats, 4)) > 0.01) own = tail->base.period, beats = tail->base.beats, off = sg_song.period / own - 1;
@@ -1066,6 +1223,7 @@ static void meet(void) {
         cut.owner = tail.owner ?: tail;
         cut->base = tail->base;
         cut->base.beat = cut->base.from = sg_song.start;
+        cut->base.enters = comes;
         cut->base.generation = sg_song.generation;
         [sg_loops addObject:cut];
         sg_loop = cut;
@@ -1086,8 +1244,6 @@ static void meet(void) {
     const SGSingBase *steps[kSGSingMostSteps];
     SGSingLoop *last = nil;
     int made = 0;
-    double loud = loudness(sg_rest, sg_song.heard);
-    float gain = sg_loudOf > 0 && loud > 0 ? (float)fmax(0.6, fmin(pow(loud / sg_loudOf, 0.7), 1.4)) : 1;
     for (int i = 1; guide && i <= between + 1; i++) {
         BOOL ends = i == between + 1;
         double period = glides ? sg_song.period : own + (sg_song.period - own) * i / (between + 1);
@@ -1105,8 +1261,9 @@ static void meet(void) {
         loop->base.period = period;
         loop->base.headroom = tail->base.headroom;
         loop->base.again = tail->base.again * (double)frames / (double)tail->base.frames;
-        loop->base.gain = 1 + (gain - 1) * i / (between + 1);
+        loop->base.gain = tail->base.gain;
         if (ends) {
+            loop->base.enters = comes;
             loop->base.beat = sg_song.beat;
             loop->base.from = sg_song.start;
             loop->base.generation = sg_song.generation;
@@ -1249,8 +1406,8 @@ static Making makingOf(SGSingClip *clip) {
     making.shift = shiftOf(clip);
     // As loud under this voice as under its own, song for song, and a little over: a beat is felt before it is heard. By the music
     // alone, a quiet stretch of this song made it a whisper.
-    double song = loudness(sg_whole, sg_song.heard);
-    making.gain = clip.loud > 0 && song > 0 ? (float)fmax(0.85, fmin(1.2 * song / clip.loud, 1.6)) : 1.2f;
+    double song = SGSingLoudness(sg_whole, sg_song.heard, sg_rate) * SGSingEngineTrim(sg_engine);
+    making.gain = clip.loud > 0 && song > 0 ? (float)fmax(kLeastEnters, fmin(1.1 * song / clip.loud, kMostEnters)) : 1;
     return making;
 }
 
@@ -1350,6 +1507,47 @@ static void setPaceIn(double to, double seconds) {
     SGSingEngineSetPaceTo(sg_engine, to, fabs(to - SGSingEngineOwnPace(sg_engine)) / fmax(seconds, 0.5));
 }
 
+// How loud what is left of a part of a clip is with its low end taken off, as a layer has it (SGSingBed.m).
+static double loudOver(SGSingClip *clip, int part, double hertz) {
+    SGSingPass passes[2] = {{0}};
+    double sum = 0;
+    for (int k = 0; k < 2; k++) SGSingPassSet(&passes[k], hertz, kSGSingRate);
+    for (uint64_t i = 0; i < clip->frames; i++) {
+        const float x = SGSingPassHigh(&passes[1], SGSingPassHigh(&passes[0], clip->parts[part][0][i] * (1.0f / kSGSingLoopScale)));
+        sum += x * x;
+    }
+    return sqrt(sum / (double)MAX(clip->frames, 1));
+}
+
+// What each part does on the way over, by how it goes with what this song has (SGSingRecipe.h), and how loud it is to be for that.
+static void planParts(SGSingBedPlan *plan, SGSingClip *clip) {
+    memset(plan->does, 0, sizeof plan->does);
+    memset(plan->evens, 0, sizeof plan->evens);
+    if (plan->on || !sg_apart || !clip.apart || !clip->sheet || !sg_sheet || sg_sheet->hops < 400) return;
+    static SGSingStemFacts mine[kSGSingSheetParts], other[kSGSingSheetParts];
+    float notes[12];
+    for (int p = 0; p < kSGSingSheetParts; p++) {
+        SGSingStemFactsOf(sg_sheet, p, sg_song.beat, sg_song.period, sg_rate, &mine[p]);
+        SGSingStemFactsOf(clip->sheet, p, plan->first, plan->own, kSGSingRate, &other[p]);
+    }
+    SGSingTonesNotes(&clip->tones, notes);
+    const int key = SGSingKeyOf(notes), heard = key < 0 ? -1 : ((key % 12 + (int)lround(plan->shift)) % 12 + 12) % 12 + key / 12 * 12, hours = SGSingHoursApart(SGSingKeyOf(sg_song.notes), heard);
+    const NSInteger strategy = setting(SGKeyStemRecipe);
+    const SGSingRecipe recipe = SGSingRecipeOf(strategy < 0 || strategy > 3 ? kSGSingRecipeAuto : (SGSingStrategy)strategy, mine, other, plan->shift, hours);
+    // Fourteen decibels or so under all of this song's music, whatever is left of it.
+    static const double kUnder[kSGSingMashParts] = {0, 0.2, 0.16, 0.25}, kOver[kSGSingMashParts] = {0, 6000, 350, 800};
+    const double trim = SGSingEngineTrim(sg_engine), music = trim * sqrt(mine[1].loud * mine[1].loud + mine[2].loud * mine[2].loud + mine[3].loud * mine[3].loud);
+    for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
+        plan->does[p] = recipe.does[p];
+        if (mine[p].heard && other[p].heard) plan->evens[p] = (float)fmax(0.75, fmin(sqrt(trim * mine[p].loud / (other[p].loud * plan->gain)), 1.3));
+        if (plan->does[p] != kSGSingLayers) continue;
+        const double left = loudOver(clip, p, kOver[p]) * plan->gain * (plan->evens[p] > 0 ? plan->evens[p] : 1);
+        plan->layer[p] = left > 1e-5 ? (float)fmax(0.1, fmin(kUnder[p] * music / left, 2.5)) : 0;
+    }
+    SGLog(@"stems: of the next song the drums %s, the bass %s and the melody %s (%.2f, all taking over %.2f; %d hours apart, its drums %.0f%% of a tone with %.0f strikes a bar)", SGSingActionText(recipe.does[1]),
+          SGSingActionText(recipe.does[2]), SGSingActionText(recipe.does[3]), recipe.score, recipe.full, hours, 100 * other[1].tonal, other[1].density);
+}
+
 // The way over that many bars long, made and kept until it begins. `phase`, the beat of the loop it goes on from where that is heard
 // already; -1 where it is not.
 static void makeBed(int bars, int phase, BOOL soon) {
@@ -1366,13 +1564,14 @@ static void makeBed(int bars, int phase, BOOL soon) {
     // Of the quarter of the way a part has, what it takes to go over: half, unless another speed is set.
     static const double kShare[] = {0.5, 0.25, 0.75, 1, 0};
     const NSInteger speed = setting(SGKeyStemFade);
+    planParts(&plan, clip);
     SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0], kShare[speed < 0 || speed > 4 ? 0 : speed]);
     sg_bedMaking = YES;
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     // With seconds to go it is made without a hurry, off the cores the sound is rendered on.
     dispatch_async(dispatch_get_global_queue(soon ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0), ^{
         SGSingLoop *bed = [SGSingLoop new];
-        BOOL made = SGSingBedMake(clip, &from->base, &plan, &bed->base);
+        BOOL made = SGSingBedMake(clip, &from->base, &plan, &bed->base, &bed->spare);
         dispatch_async(sg_queue, ^{
             sg_bedMaking = NO;
             if (!sg_engine || from != sg_underLoop) return;
@@ -1385,6 +1584,7 @@ static void makeBed(int bars, int phase, BOOL soon) {
             sg_bed = bed;
             sg_bedPlan = plan;
             sg_bedBars = bars;
+            onMain(^{ for (int p = 0; p < kSGSingMashParts; p++) sg_will[p] = p == kSGSingMashVocals || plan.on ? kSGSingSwaps : (int)plan.does[p]; });
             SGLog(@"stems: the way to the next song is made, %d bars%@, its drums over %d beats, its bass after %d bars and its melody after %d, to its own tempo from beat %d on, %+.2f semitones %@, in %.0f ms", bars,
                   plan.on ? @" out of the mashup" : @"", plan.fades[kSGSingMashDrums], plan.turns[kSGSingMashBass] / 4, plan.turns[kSGSingMashRest] / 4, plan.glide, plan.shift, plan.slides ? @"which that song goes back from as it plays" : @"up to its end",
                   (CFAbsoluteTimeGetCurrent() - began) * 1000);
@@ -1409,17 +1609,20 @@ static void goOver(double from, const char *why) {
     sg_autoEnd = from + SGSingBedPlace(&sg_bedPlan, sg_bedPlan.join);
     sg_bedEntry = bed->base.entry;
     sg_turned = out ? sg_mask : 0;
+    sg_layered = sg_emptied = 0;
     sg_goesTo = sg_underOf;
     sg_under = nil;
     sg_aim = 0;
-    sg_ride = nil;
+    sg_ride = sg_rideKept = nil;
     sg_rideOf = nil;
     sg_rides = NO;
     sg_paced = 0;
     SGSingEngineSetFader(sg_engine, 0);
     NSString *to = sg_goesTo;
+    const SGSingBedPlan plan = sg_bedPlan;
     onMain(^{
         sg_going = to;
+        for (int p = 0; p < kSGSingMashParts; p++) sg_will[p] = p == kSGSingMashVocals || plan.on ? kSGSingSwaps : (int)plan.does[p];
         sg_byHand = NO;
         sg_fader = 0;
         atomic_store(&sg_faded, false);
@@ -1451,8 +1654,15 @@ static void countTurns(double beat) {
     if (beat >= plan->glide && sg_paced < 2) sg_paced = 2, setPaceIn(1, (SGSingBedPlace(plan, plan->join) - SGSingBedPlace(plan, plan->glide)) / sg_rate - 0.2);
     static const unsigned kBits[] = {kD, kB, kR};
     static const int kParts[] = {kSGSingMashDrums, kSGSingMashBass, kSGSingMashRest};
-    for (int k = 0; k < 3; k++) if (beat >= plan->turns[kParts[k]] + 0.5 * plan->fades[kParts[k]] - 0.05) sg_turned |= kBits[k];
-    if (beat >= (sg_rides ? sg_bedPlan.join : sg_bedPlan.glide) - 0.5 && sg_now == SGSingStemCrossing) sg_turned |= kV;
+    for (int k = 0; k < 3; k++) {
+        if (beat < plan->turns[kParts[k]] + 0.5 * plan->fades[kParts[k]] - 0.05) continue;
+        const SGSingAction does = plan->on ? kSGSingSwaps : plan->does[kParts[k]];
+        if (does == kSGSingSwaps) sg_turned |= kBits[k];
+        else if (does == kSGSingLayers) sg_layered |= kBits[k];
+        else if (does == kSGSingLeaves) sg_emptied |= kBits[k];
+    }
+    if (beat >= plan->join - 0.5) sg_turned |= kD | kB | kR, sg_layered = sg_emptied = 0;
+    if (beat >= (sg_rides ? plan->join - 4 : MIN(plan->glide, plan->join - 4)) - 0.5 && sg_now == SGSingStemCrossing) sg_turned |= kV;
 }
 
 // This song's voice through the beats in which the tempo goes to the next song's, along with it and at its own pitch: made once that much
@@ -1475,27 +1685,53 @@ static void makeRide(SGSingEnginePlace at) {
         frames = at.ready - lead - from;
     }
     sg_rideOf = bed;
-    float *in = malloc(2 * (size_t)frames * sizeof(float));
-    static float room[4][8192];
+    // Its voice, and with it the parts it keeps to the end, each by itself: the song, the voice, the drums and the bass, and what those leave.
+    const unsigned keeps = sg_apart ? keptBy(&plan) : 0;
+    const int stems = keeps ? 3 : 1;
+    float *in = malloc(2 * (size_t)(1 + stems) * (size_t)frames * sizeof(float));
     for (uint64_t done = 0; in && done < frames;) {
         uint64_t count = MIN(frames - done, 8192);
-        float *song[2] = {room[0], room[1]}, *parts[1][2] = {{in + done, in + frames + done}};
-        if (!SGSingEngineCopy(sg_engine, at.generation, from + done, count, song, parts, 1)) free(in), in = NULL;
+        float *song[2], *parts[3][2];
+        for (int c = 0; c < 2; c++) {
+            song[c] = in + (uint64_t)c * frames + done;
+            for (int s = 0; s < stems; s++) parts[s][c] = in + (uint64_t)(2 * (1 + s) + c) * frames + done;
+        }
+        if (!SGSingEngineCopy(sg_engine, at.generation, from + done, count, song, parts, stems)) free(in), in = NULL;
         done += count;
     }
     if (!in) return;
     const uint64_t made = (uint64_t)llround(SGSingBedPlace(&plan, fmin(plan.join, plan.glide + ((double)frames - 2 * (double)lead) / period)) - turns) + lead;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableData *out = [NSMutableData dataWithLength:2 * (size_t)made * sizeof(float)];
-        const float *const voice[2] = {in, in + frames};
+        NSMutableData *out = [NSMutableData dataWithLength:2 * (size_t)made * sizeof(float)], *kept = keeps ? [NSMutableData dataWithLength:2 * (size_t)made * sizeof(float)] : nil;
+        const float *const voice[2] = {in + 2 * frames, in + 3 * frames};
         float *const to[2] = {out.mutableBytes, (float *)out.mutableBytes + made};
-        BOOL rides = out && SGSingStretchMelody(voice, frames, ^double(double frame) {
-            return (double)lead + (SGSingBedBeat(&plan, turns + frame - (double)lead) - plan.glide) * period;
-        }, 0, to, made, plan.rate);
+        SGSingMap source = ^double(double frame) { return (double)lead + (SGSingBedBeat(&plan, turns + frame - (double)lead) - plan.glide) * period; };
+        SGSingMap output = ^double(double frame) { return (double)lead + SGSingBedPlace(&plan, plan.glide + (frame - (double)lead) / period) - turns; };
+        BOOL rides = out && SGSingStretchMelody(voice, frames, source, 0, to, made, plan.rate);
+        float *piece = kept ? malloc(2 * (size_t)made * sizeof(float)) : NULL;
+        for (int p = kSGSingMashDrums; rides && piece && p < kSGSingMashParts; p++) {
+            if (~keeps >> p & 1) continue;
+            float *part[2], *const bent[2] = {piece, piece + made};
+            for (int c = 0; c < 2; c++) {
+                part[c] = in + (uint64_t)(p == kSGSingMashRest ? c : 2 * (1 + p) + c) * frames;
+                if (p == kSGSingMashRest) for (uint64_t i = 0; i < frames; i++) part[c][i] -= in[(uint64_t)(2 + c) * frames + i] + in[(uint64_t)(4 + c) * frames + i] + in[(uint64_t)(6 + c) * frames + i];
+            }
+            memset(piece, 0, 2 * (size_t)made * sizeof(float));
+            const float *const of[2] = {part[0], part[1]};
+            rides = p == kSGSingMashDrums ? SGSingStretchDrums(of, frames, source, output, bent, made, plan.rate) : SGSingStretchMelody(of, frames, source, 0, bent, made, plan.rate);
+            for (int c = 0; c < 2; c++) {
+                SGSingBedBreath breath;
+                SGSingBedBreathes(&breath, &plan, p, (double)lead - turns);
+                float *sum = (float *)kept.mutableBytes + (uint64_t)c * made;
+                for (uint64_t i = 0; i < made; i++) sum[i] += SGSingBedBreathOf(&breath, (double)i, bent[c][i]);
+            }
+        }
+        free(piece);
         free(in);
         dispatch_async(sg_queue, ^{
             if (!rides || sg_rideOf != bed || !sg_auto) return;
             sg_ride = out;
+            sg_rideKept = piece ? kept : nil;
             sg_rideFrames = made;
         });
     });
@@ -1663,7 +1899,9 @@ static void cross(SGSingEnginePlace at) {
     BOOL dry = sg_song.heard >= 3.5 * sg_rate && CFAbsoluteTimeGetCurrent() - sg_moved > 2;
     SGSingClip *clip = clipOf(sg_uri);
     double known = clip.heard ? clip->pulse.period * sg_rate / kSGSingRate : 0;
-    if (met || (sg_song.heard < (known ? kHeardKnown : kHeardIn) * sg_rate && !dry)) return;
+    // And the bar before it comes in, with a little more, for its voice.
+    const double needs = fmax(known ? kHeardKnown : kHeardIn, sg_blend && sg_leads > 0 ? 1.5 * sg_leads + 0.2 : 0);
+    if (met || (sg_song.heard < needs * sg_rate && !dry)) return;
     met = YES;
     // Its tempo is known from its clip, told from far more of it: only where its beats are is to be heard.
     BOOL heard = hearQuick(known);
@@ -1706,7 +1944,7 @@ static void mix(SGSingEnginePlace at) {
 
 // The bar as the player draws it, and how far ahead the engine is to be; and the time for the next song, once.
 static void keepTime(SGSingEnginePlace at) {
-    SGSingStemBar bar = {.mark = -1};
+    SGSingStemBar bar = {.mark = -1, .from = fmax(0, sg_begins)};
     double mark = -1, to = 0;
     BOOL crossed = sg_now == SGSingStemCrossing || sg_now == SGSingStemMixed;
     if (crossed) {
@@ -1722,15 +1960,17 @@ static void keepTime(SGSingEnginePlace at) {
         double heard = secondsAt((double)at.played);
         // Sought out of its stretch, the song begins another there; and so it does as the models come in, as there was no mark until then.
         NSInteger how = kindOfMix();
-        static NSInteger before = -1;
-        BOOL comes = before == kNoMix && how != kNoMix;
-        before = how;
+        static NSInteger before = -1, chose = -1;
+        const NSInteger chosen = setting(SGKeyStemCross);
+        BOOL comes = before == kNoMix && how != kNoMix && chosen == chose;
+        before = how, chose = chosen;
         BOOL past = heard > secondsAt(plan.end) + kComes + 3 || (sg_sought && heard > secondsAt(plan.end) - 5);
         sg_sought = NO;
         if (heard < sg_begins - 1 || past || (comes && !sg_auto)) {
             if (sg_auto && sg_now == SGSingStemAlone) alone();
             sg_auto = NO;
             sg_begins = fmax(0, heard < 5 ? 0 : heard);
+            sg_stays = 0;
             sg_asked = NO;
             plan = planNow();
         }
@@ -1739,7 +1979,7 @@ static void keepTime(SGSingEnginePlace at) {
             // From nothing ahead (the first song, one sought in) the mark waits for what the way over takes, rather than go by unused.
             const double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, soonest = fmax(0, heard - sg_begins) + fmax(0, kFullAhead - ahead) / kFills + kGetsReady;
             const double alone = windowNow(how).alone * 4 * (sg_song.known ? sg_song.period / sg_rate : 0.5);
-            sg_shown.more = sg_auto || !stretched(how) ? 0 : fmax(0, soonest - alone);
+            sg_shown.more = sg_auto || !stretched(how) ? 0 : fmax(sg_stays, soonest - alone);
             plan = planNow();
             const double mark = secondsAt(plan.mark) - sg_begins, ends = fmax(1, secondsAt(plan.end) - sg_begins);
             sg_shown.known = YES, sg_shown.how = how, sg_shown.begins = sg_begins, sg_shown.duration = sg_clock.duration;
@@ -1926,6 +2166,7 @@ static void letGo(void) {
         alone();
         SGSingEngineSetMash(sg_engine, false);
         SGSingEngineSetSpeed(sg_engine, 1);
+        SGSingEngineSetTrim(sg_engine, 1, 3);
         for (int p = 0; p < kSGSingMashParts; p++) SGSingEngineSetMashVolume(sg_engine, p, 1);
         SGSingEngineSetAside(sg_engine, nil);
     }
@@ -1941,7 +2182,8 @@ static void letGo(void) {
     if (sg_engine) SGSingEngineSetMashLead(sg_engine, 0);
     free(sg_whole);
     free(sg_rest);
-    sg_whole = sg_rest = NULL;
+    free(sg_sheet);
+    sg_whole = sg_rest = NULL, sg_sheet = NULL;
     memset(&sg_song, 0, sizeof sg_song);
     SGSingBeatModelRelease();
 }
@@ -1956,7 +2198,7 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
     BOOL apart = SGStagePartsApart();
     sg_fourParts = apart;
     sg_mixes = engine;
-    sg_parts = sg_off = sg_next = 0;
+    sg_parts = sg_off = sg_next = sg_lies = sg_gone = 0;
     sg_solo = 0;
     sg_fader = 0, sg_speed = 1;
     atomic_store(&sg_faded, false);
@@ -1973,7 +2215,11 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
         sg_uri = track;
         sg_howKept = -1;
         sg_window.known = NO;
+        sg_stays = 0, sg_staysOn = NO;
         sg_apart = apart;
+        sg_sheet = calloc(1, sizeof *sg_sheet);
+        sg_tonesOf = nil;
+        SGSingEngineSetTrim(engine, 1, 6);
         sg_moved = CFAbsoluteTimeGetCurrent();
         sg_begins = -1;   // from where it is, at the clock's first word
         sg_whole = malloc((size_t)((kHeardMost + 1) * sg_rate) * sizeof(float));
@@ -1986,7 +2232,7 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
         SGSingEngineSetMash(engine, true);
         SGSingEngineMashFrom(engine, 0);   // as sung from here on, whatever the mix was
         SGSingEngineSetHeldSnap(engine, gridBeats(), SGHidden(SGKeyStemRestore));
-        sg_keySet = setting(SGKeyStemKey), sg_partsSet = partsUnder();
+        sg_keySet = setting(SGKeyStemKey), sg_partsSet = partsUnder(), sg_recipeSet = setting(SGKeyStemRecipe);
         sg_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, sg_queue);
         // repeats: what the engine has separated and played is only there to be read; ends with the stem mode (letGo)
         dispatch_source_set_timer(sg_timer, DISPATCH_TIME_NOW, (uint64_t)(kEvery * NSEC_PER_SEC), (uint64_t)(kEvery / 5 * NSEC_PER_SEC));
@@ -2000,7 +2246,7 @@ void SGSingMashupStop(void) {
     if (sg_state == SGSingMashupOff) return;
     sg_state = SGSingMashupOff;
     sg_phase = SGSingStemAlone;
-    sg_parts = sg_off = sg_next = 0;
+    sg_parts = sg_off = sg_next = sg_lies = sg_gone = 0;
     sg_solo = 0;
     sg_base = nil;
     sg_likely = nil;
@@ -2063,7 +2309,8 @@ BOOL SGSingMashupLeave(SGSingLeave how) {
         sg_blend = both;
         sg_under = nil;
         sg_song.begun = NO;
-        sg_startAt = both ? startNext() : 0;
+        sg_leads = both ? leadNext() : 0;
+        sg_startAt = both ? startNext() - sg_leads : 0;
         sg_soughtAt = 0;
         atomic_store(&sg_canCross, false);
         // Before the flush that follows: the next song is waited for, with this one over the wait.
@@ -2134,7 +2381,7 @@ void SGSingMashupSongBegan(uint64_t position, double seconds, NSString *track) {
     sg_playing = track;
     if (sg_phase == SGSingStemAlone && sg_off) sg_off = 0, tellHold(sg_mixes);
     dispatch_async(sg_queue, ^{
-        if (![sg_uri isEqualToString:track]) sg_howKept = -1, sg_window.known = NO;
+        if (![sg_uri isEqualToString:track]) sg_howKept = -1, sg_window.known = NO, sg_stays = 0, sg_staysOn = NO;
         sg_uri = track;
         sg_under = nil;
         sg_opens = 0;
@@ -2324,11 +2571,41 @@ void SGSingMashupSeek(double seconds) {
 }
 
 double SGSingMashupShare(void) {
-    if (sg_phase == SGSingStemOver) return 0.5;
-    if (!sg_mixes || sg_phase != SGSingStemMixed) return 1;
+    if (!sg_mixes || sg_phase == SGSingStemAlone) return 1;
+    // By how much of a song each part is to the ear.
+    static const double kOf[kSGSingMashParts] = {0.36, 0.24, 0.16, 0.24};
     double sum = 0;
-    for (int p = 0; p < kSGSingMashParts; p++) sum += SGSingEngineMashShare(sg_mixes, p);
-    return sum / kSGSingMashParts;
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        const double other = sg_phase == SGSingStemMixed ? 1 - SGSingEngineMashShare(sg_mixes, p) : sg_next >> p & 1 ? 1 : sg_lies >> p & 1 ? 0.25 : 0;
+        sum += kOf[p] * (1 - other);
+    }
+    const double fader = SGSingMashupFader();
+    return fader < 0 ? sum + (1 - sum) * -fader : sum * (1 - fader);
+}
+
+int SGSingMashupWill(SGSingMixPart part) { return sg_will[part]; }
+BOOL SGSingMashupLies(SGSingMixPart part) { return sg_lies >> part & 1; }
+BOOL SGSingMashupGone(SGSingMixPart part) { return sg_gone >> part & 1; }
+
+BOOL SGSingMashupHeard(float song[kSGSingMixParts], float other[kSGSingMixParts]) {
+    return sg_mixes && sg_state != SGSingMashupOff && SGSingEngineReadHeard(sg_mixes, song, other);
+}
+
+// The mark goes further on by another stretch of the song alone, or away with none to be had; a way over that is about to begin is given up.
+void SGSingMashupStay(void) {
+    if (sg_state == SGSingMashupOff || !sg_queue) return;
+    dispatch_async(sg_queue, ^{
+        if (!sg_engine || sg_now != SGSingStemAlone || sg_begins < 0) return;
+        if (sg_auto) alone();
+        const NSInteger how = kindOfMix();
+        const double bar = 4 * (sg_song.known ? sg_song.period / sg_rate : 0.5), by = fmax(windowNow(how).alone * bar, 16);
+        const Plan plan = planNow();
+        if (stretched(how) && secondsAt(plan.end) + by < secondsAt(plan.last) + 1) sg_stays = sg_shown.more + by;
+        else sg_staysOn = YES;
+        sg_bed = nil;
+        sg_shown.known = NO, sg_late = NO, sg_asked = NO;
+        SGLog(@"stems: told to stay at its mark: %@", sg_staysOn ? @"to the song's end" : @"for another stretch");
+    });
 }
 
 BOOL SGSingMashupPartOn(SGSingMixPart part) { return !(sg_off >> part & 1); }
@@ -2421,6 +2698,9 @@ void SGSingMashupSettingsChanged(void) {
         const NSInteger key = setting(SGKeyStemKey);
         const unsigned parts = partsUnder();
         if (key != sg_keySet) sg_rekeys = !sg_auto;
+        const NSInteger recipe = setting(SGKeyStemRecipe);
+        if (recipe != sg_recipeSet && !sg_auto) sg_bed = nil;
+        sg_recipeSet = recipe;
         if (parts != sg_partsSet && mashed()) {
             fadeAll(kByHand);
             setMask(parts, gridBeats());

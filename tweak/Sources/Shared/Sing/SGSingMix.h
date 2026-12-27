@@ -46,13 +46,20 @@ void SGSingMashupSetVolume(SGSingMixPart part, float volume);
 BOOL SGSingMashupFromBase(SGSingMixPart part);
 // Whether what is heard of a part is the other song's by now: the next one's on the way to that, each from its own bar on.
 BOOL SGSingMashupIsNext(SGSingMixPart part);
+// On that way, what each part does (an SGSingAction of SGSingRecipe.h), -1 with no way made yet; and whether the next song's lies over this one's
+// by now, or this one's has left its place empty.
+int SGSingMashupWill(SGSingMixPart part);
+BOOL SGSingMashupLies(SGSingMixPart part);
+BOOL SGSingMashupGone(SGSingMixPart part);
+// How loud each part is as heard now, of the song that plays and of the other, for the player to draw. NO with nothing told apart.
+BOOL SGSingMashupHeard(float song[kSGSingMixParts], float other[kSGSingMixParts]);
 void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
 void SGSingMashupShuffle(void);   // another mix, with something of each
 BOOL SGSingMashupSettled(SGSingMixPart part);
 void SGSingMashupSolo(unsigned parts);
 // One of the two songs whole while a finger is on it: 0 the old one, 1 the one that comes in, -1 the mix again.
 void SGSingMashupHearSong(NSInteger which);
-// How much of what is heard is the old song's, 1 to 0, as the parts go over.
+// How much of what is heard is the song's that plays, or that is gone over from: 1 to 0, by how much of a song each part is and by the fader.
 double SGSingMashupShare(void);
 // The parts of one song alone, on or off; all on again with the next.
 BOOL SGSingMashupPartOn(SGSingMixPart part);
