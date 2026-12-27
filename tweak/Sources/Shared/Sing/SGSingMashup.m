@@ -748,7 +748,7 @@ static SGSingWindow windowNow(NSInteger how) {
             SGSingWindow *window = &sg_window.window;
             window->shared = MAX(2, (int)lround(window->shared * times)), window->alone = MAX(2, (int)lround(window->alone * times)), window->phrase = MAX(2, (int)lround(window->phrase * times));
             // In whole pairs of bars: a way over has quarters.
-            window->shared = MAX(4, (window->shared + 1) / 2 * 2);
+            window->shared = MAX(4, window->shared / 2 * 2);
             SGLog(@"stems: the beat is told %.2f times as fast now, so the two share %d bars", times, window->shared);
             sg_bed = nil;
         }

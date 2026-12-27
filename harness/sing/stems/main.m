@@ -80,9 +80,10 @@ static void makeParts(int s, const int shape[8]) {
     float *o = sg_sound[s] = calloc((size_t)n, 4);
     const double beat = 60 / kSongs[s].bpm;
     srand(s + 9);
-    for (long b = 0; kSongs[s].first + b * beat < 199; b++) {
+    // From its very beginning on: nothing of it is silent.
+    for (long b = -(long)floor(kSongs[s].first / beat); kSongs[s].first + b * beat < 199; b++) {
         const long at = lround((kSongs[s].first + b * beat) * kRate);
-        const bool bass = shape[b / 4 % 8] && b % 2 == 0;
+        const bool bass = shape[(b + 32) / 4 % 8] && b % 2 == 0;
         for (long i = 0; i < (long)(1.9 * beat * kRate); i++) {
             const double t = i / (double)kRate, noise = rand() / (double)RAND_MAX * 2 - 1;
             if (t < 0.2) sg_parts[s][1][at + i] += 0.3 * exp(-t / 0.03) * (noise - 0.6 * sin(2 * M_PI * 180 * t)) * (b % 2 ? 1 : 0.5);
