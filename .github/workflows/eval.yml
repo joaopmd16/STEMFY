@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 9db6d172d0ca1b88622d0e1161b8ebb3ae1de50a, persist-credentials: false, path: src}
+        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 9db6d172d0ca1b88622d0e1161b8ebb3ae1de50a, persist-credentials: false, path: src}
+        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 9db6d172d0ca1b88622d0e1161b8ebb3ae1de50a, persist-credentials: false, path: src}
+        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
