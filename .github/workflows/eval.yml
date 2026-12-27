@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
+        with: {ref: 8cd5b59e01e3f92b1f3f5351357c2f784af9d4c0, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
+        with: {ref: 8cd5b59e01e3f92b1f3f5351357c2f784af9d4c0, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -52,14 +52,14 @@ jobs:
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
           one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
-          (one loud) & (one clean) & one main; wait
-          cat main.txt clean.txt loud.txt
+          (one loud) & (one groove) & one texture; wait
+          cat groove.txt texture.txt loud.txt
   deck:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
+        with: {ref: 8cd5b59e01e3f92b1f3f5351357c2f784af9d4c0, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
