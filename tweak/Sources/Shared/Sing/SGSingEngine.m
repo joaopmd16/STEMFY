@@ -45,6 +45,7 @@ enum { kWaitPace = 8, kHushFrames = 256 };
 static const float kSwellSeconds = 0.02f;
 // A part goes from the one song to the other this many seconds ahead of the beat, the length of its shortest fade: a kick struck in the
 // middle of one has lost its attack.
+static const float kBassComes = 0.6f;   // how much of the next song's own bass is there as that comes in
 static const double kSooner = 0.022;
 enum { kAllButVocals = 1u << kSGSingMashDrums | 1u << kSGSingMashBass | 1u << kSGSingMashRest };
 // Spotify's mixer has its sound in blocks: 1.6 s of it, then nothing until about a second on, however fast it is read (recorded on an
@@ -659,6 +660,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     if (engine->comes < 1) {
         if ((double)position + frames >= engine->comesAt) engine->comes = fminf(1, engine->comes + engine->comesBy * frames);
         song[kSGSingMashVocals] *= engine->sings + (1 - engine->sings) * sinf(engine->comes * (float)M_PI_2);
+        // Its bass as well, if from more of it: an 808 at its loudest at once is a blow after what was heard before.
+        if (engine->sings < 1) song[kSGSingMashBass] *= kBassComes + (1 - kBassComes) * sinf(engine->comes * (float)M_PI_2);
     }
 }
 

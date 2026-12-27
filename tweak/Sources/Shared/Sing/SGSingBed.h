@@ -39,11 +39,20 @@ typedef struct {
     float cells[16 * kSGSingLowBars];
     int bars;
     float strong;             // of the bars that have the most of it
+    short from[4 * kSGSingLowBars];   // for each beat, the one its bass is taken from (SGSingLowsFill): itself, but for a hole
+    float cell;               // a sixteenth, in seconds
+    float hits[4 * kSGSingLowBars];   // for each beat, how much of it is its drums'
+    bool filled;
 } SGSingLows;
 void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows);
 // Of `count` bars from `bar` on, how loud it is in the one that has the least, against `strong`; and the most sixteenths on end without, round
 // and round.
 float SGSingLowsWorst(const SGSingLows *lows, int bar, int count, int *gap);
+// The halves of a bar that have no low end are given the bass of ones that do, the same half of the nearest bar at the same place of four where
+// there is one: a loop of a song whose bass rests for some bars has it all the way so. Then a beat that is struck is put where it would still be without for a second or so. False with none anywhere.
+bool SGSingLowsFill(SGSingLows *lows);
+// That, laid into the clip's bass, `into`, by the same first bar and beat.
+void SGSingLowsLay(const SGSingLows *lows, SGSingClip *clip, double first, double own, float *const into[2]);
 // Whether that is a low end all the way.
 static inline bool SGSingLowsWhole(float worst, int gap) { return worst >= 0.4f && gap <= 10; }
 
@@ -67,9 +76,9 @@ void SGSingBedBreathes(SGSingBedBreath *breath, const SGSingBedPlan *plan, int p
 static inline float SGSingBedBreathOf(SGSingBedBreath *breath, double at, float value) {
     if (at <= breath->thins || at >= breath->drops) return value;
     const float back = (float)fmin(1, (breath->drops - at) / (0.006 * breath->rate)), in = (float)fmin(1, (at - breath->thins) / (0.03 * breath->rate));
-    if (breath->part == kSGSingMashBass) return value * (1 - 0.5f * in * back);
+    if (breath->part == kSGSingMashBass) return value * (1 - 0.4f * in * back);
     if (!breath->begun) SGSingPassSet(&breath->pass, breath->part == kSGSingMashDrums ? 190 : 130, breath->rate), breath->begun = true;
-    return value + 0.55f * (SGSingPassHigh(&breath->pass, value) - value) * in * back;
+    return value + 0.4f * (SGSingPassHigh(&breath->pass, value) - value) * in * back;
 }
 // Into `bed`, whose loops are malloc'd and the caller's: all but the vocals, those `loop` has. `loop` is the clip's bars at the song's
 // tempo and in a key that goes with it. False without the memory. Any thread; it takes a phone some tenths of a second.

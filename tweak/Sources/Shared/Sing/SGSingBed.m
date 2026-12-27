@@ -68,15 +68,18 @@ void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows) 
     if (own < 1) return;
     lows->bars = MAX(0, MIN(kSGSingLowBars, (int)floor(((double)clip->frames - first) / (4 * own))));
     const float by = (float)(1 - exp(-2 * M_PI * 150 / kSGSingRate));
-    float a = 0, b = 0, bars[kSGSingLowBars] = {0};
+    float a = 0, b = 0, d = 0, e = 0, bars[kSGSingLowBars] = {0};
     for (int k = 0; k < 16 * lows->bars; k++) {
         const uint64_t from = (uint64_t)(first + k * own / 4), to = MIN(clip->frames, (uint64_t)(first + (k + 1) * own / 4));
-        double sum = 0;
+        double sum = 0, hits = 0;
         for (uint64_t i = from; i < to; i++) {
+            d += (clip->parts[kSGSingMashDrums][0][i] * (1.0f / kSGSingLoopScale) - d) * by, e += (d - e) * by;
+            hits += e * e;
             a += ((clip->parts[kSGSingMashDrums][0][i] + clip->parts[kSGSingMashBass][0][i]) * (1.0f / kSGSingLoopScale) - a) * by, b += (a - b) * by;
             sum += b * b;
         }
         lows->cells[k] = to > from ? (float)sqrt(sum / (double)(to - from)) : 0;
+        if (to > from) lows->hits[k / 4] = fmaxf(lows->hits[k / 4], (float)sqrt(hits / (double)(to - from)));
         bars[k / 16] += lows->cells[k] * lows->cells[k] / 16;
     }
     // The loudest quarter of them.
@@ -88,6 +91,122 @@ void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows) 
         strong += bars[best] / most, bars[best] = -1;
     }
     lows->strong = (float)sqrt(fmax(strong, 0));
+    for (int k = 0; k < 4 * lows->bars; k++) lows->from[k] = (short)k;
+    lows->cell = (float)(own / 4 / kSGSingRate);
+}
+
+bool SGSingLowsFill(SGSingLows *lows) {
+    const int halves = 2 * lows->bars;
+    bool has[2 * kSGSingLowBars] = {false};
+    int some = 0;
+    for (int k = 0; k < halves; k++) {
+        float sum = 0;
+        int rests = 0;
+        for (int i = 0; i < 8; i++) sum += lows->cells[8 * k + i] * lows->cells[8 * k + i] / 8, rests += lows->cells[8 * k + i] < 0.15f * lows->strong;
+        has[k] = lows->strong > 1e-3f && sqrtf(sum) >= 0.4f * lows->strong && rests <= 5;
+        some += has[k];
+    }
+    if (!some) return false;
+    float cells[16 * kSGSingLowBars];
+    memcpy(cells, lows->cells, sizeof cells);
+    // How long each bar is without, played over and over: one struck once and let go is no better than none for the next bar.
+    int rest[kSGSingLowBars], shortest = 16;
+    for (int bar = 0; bar < lows->bars; bar++) {
+        int run = 0;
+        rest[bar] = 0;
+        for (int i = 0; i < 32; i++) run = cells[16 * bar + i % 16] < 0.15f * lows->strong ? run + 1 : 0, rest[bar] = MAX(rest[bar], MIN(run, 16));
+        if (has[2 * bar] && has[2 * bar + 1]) shortest = MIN(shortest, rest[bar]);
+    }
+    const int most = MAX(4, shortest + 1);
+    for (int bar = 0; bar < lows->bars; bar++) {
+        if (has[2 * bar] && has[2 * bar + 1] && rest[bar] <= MAX(6, most)) continue;
+        // A whole bar of it first, for what is played in it to stay together; else each half by itself.
+        int best = -1, least = INT32_MAX;
+        for (int k = 0; k < lows->bars; k++) {
+            const int far = abs(k - bar), apart = far + (far % 4 ? 40 : 0) + (far % 2 ? 40 : 0);
+            if (has[2 * k] && has[2 * k + 1] && rest[k] <= most && apart < least) least = apart, best = k;
+        }
+        for (int h = 0; h < 2; h++) {
+            const int half = 2 * bar + h;
+            int from = best >= 0 ? 2 * best + h : has[half] ? half : -1;
+            least = INT32_MAX;
+            for (int k = 0; from < 0 && k < halves; k++) {
+                const int apart = abs(k - half) + (k % 2 != h ? 100 : 0);
+                if (has[k] && apart < least) least = apart;
+            }
+            for (int k = 0; from < 0 && k < halves; k++) if (has[k] && abs(k - half) + (k % 2 != h ? 100 : 0) == least) from = k;
+            for (int k = 0; k < 2; k++) lows->from[2 * half + k] = (short)(2 * from + k);
+            memcpy(lows->cells + 8 * half, cells + 8 * from, 8 * sizeof(float));
+            lows->filled |= from != half;
+        }
+    }
+    // A bass struck now and then has long rests of its own, longer still in a slow song: the beat in the middle of one gets a beat that is struck.
+    const float quiet = 0.15f * lows->strong;
+    int struck = -1;
+    float best = 0;
+    for (int k = 0; k < 4 * lows->bars; k++) {
+        float sum = 0;
+        for (int i = 0; i < 4; i++) sum += cells[4 * k + i];
+        // On the beat, or a hair after it.
+        if (cells[4 * k] >= 0.4f * lows->strong && sum > best) best = sum, struck = k;
+    }
+    const int longest = MAX(4, (int)floorf(0.95f / fmaxf(lows->cell, 0.01f)));
+    for (int turn = 0, seen = 0; struck >= 0 && turn < 16 * lows->bars; turn++) {
+        int run = 0, ends = -1;
+        for (int k = seen; k <= 16 * lows->bars && ends < 0; k++) {
+            if (k < 16 * lows->bars && lows->cells[k] < quiet) run++;
+            else if (run > longest) ends = k;
+            else run = 0;
+        }
+        if (ends < 0) break;
+        // The beat nearest to the middle of the rest that is all in it, or else the one that begins in it.
+        const int begins = ends - run, first = (begins + 3) / 4, last = ends / 4 - 1, beat = MAX(first, MIN((int)lroundf((begins + run / 2.0f) / 4 - 0.5f), last));
+        if (4 * beat >= ends || beat >= 4 * lows->bars) {
+            seen = ends;
+            continue;
+        }
+        lows->from[beat] = (short)struck;
+        memcpy(lows->cells + 4 * beat, cells + 4 * struck, 4 * sizeof(float));
+        lows->filled = true;
+    }
+    return true;
+}
+
+void SGSingLowsLay(const SGSingLows *lows, SGSingClip *clip, double first, double own, float *const into[2]) {
+    if (!lows->filled) return;
+    // From a moment before the beat, for a note struck on it to be whole, one going over into the other there.
+    const int64_t early = (int64_t)(0.012 * kSGSingRate), over = (int64_t)(0.008 * kSGSingRate), frames = (int64_t)clip->frames;
+    // An 808 is often told to be the drums: what is under 150 Hz of those comes along, to where the drums have none of their own.
+    float *kicks[2] = {malloc((size_t)frames * sizeof(float)), malloc((size_t)frames * sizeof(float))};
+    const float by150 = (float)(1 - exp(-2 * M_PI * 150 / kSGSingRate));
+    for (int c = 0; c < 2 && kicks[0] && kicks[1]; c++) {
+        float a = 0, b = 0;
+        for (int64_t i = 0; i < frames; i++) a += (clip->parts[kSGSingMashDrums][c][i] - a) * by150, b += (a - b) * by150, kicks[c][i] = b;
+    }
+    for (int k = 0; k < 4 * lows->bars; k++) {
+        const int64_t by = llround((lows->from[k] - k) * own), last = k ? llround((lows->from[k - 1] - (k - 1)) * own) : 0;
+        const int64_t begins = llround(first + k * own) - early, ends = llround(first + (k + 1) * own) - early;
+        if (!by && !last) continue;
+        const bool along = kicks[0] && kicks[1] && by && lows->hits[k] < 0.25f * lows->strong, came = kicks[0] && kicks[1] && last && lows->hits[k - 1] < 0.25f * lows->strong;
+        for (int64_t i = MAX(0, begins); i < ends && i < frames; i++) {
+            const float in = by == last ? 1 : fminf(1, (float)(i - begins) / (float)over);
+            for (int c = 0; c < 2; c++) {
+                const int16_t *bass = clip->parts[kSGSingMashBass][c];
+                float now = i + by >= 0 && i + by < frames ? bass[i + by] : 0, was = in < 1 && i + last >= 0 && i + last < frames ? bass[i + last] : 0;
+                if (along && i + by >= 0 && i + by < frames) now += kicks[c][i + by];
+                if (came && in < 1 && i + last >= 0 && i + last < frames) was += kicks[c][i + last];
+                into[c][i] = (now * in + was * (1 - in)) * (1.0f / kSGSingLoopScale);
+            }
+        }
+    }
+    // Out of the last of them into what the clip goes on with.
+    const int last = 4 * lows->bars - 1;
+    const int64_t by = llround((lows->from[last] - last) * own), ends = llround(first + 4 * lows->bars * own) - early;
+    for (int64_t i = 0; by && i < over && ends + i < frames; i++) {
+        const float in = (float)i / (float)over;
+        for (int c = 0; c < 2; c++) if (ends + i >= 0 && ends + i + by >= 0 && ends + i + by < frames) into[c][ends + i] = into[c][ends + i] * in + clip->parts[kSGSingMashBass][c][ends + i + by] * (1 - in) * (1.0f / kSGSingLoopScale);
+    }
+    free(kicks[0]), free(kicks[1]);
 }
 
 static float barOf(const float cells[16]) {
@@ -126,7 +245,7 @@ bool SGSingBedHolds(SGSingBedPlan *plan, const SGSingLows *lows) {
         cells[k] = bar < lows->bars ? lows->cells + 16 * bar : kNone;
     }
     // As loud as nearly a third of what this song has of it, and as four tenths of what the next one has where it has the most.
-    const float least = fmaxf(0.4f * lows->strong, 0.3f * plan->low / fmaxf(plan->gain, 0.1f)), quiet = 0.15f * lows->strong;
+    const float least = lows->filled ? 0.33f * lows->strong : fmaxf(0.4f * lows->strong, 0.3f * plan->low / fmaxf(plan->gain, 0.1f)), quiet = 0.15f * lows->strong;
     int turn = -1;
     for (int k = bars - 1, run = 0; k >= plan->turns[kSGSingMashBass] / 4 && lows->strong > 1e-4f; k--) {
         bool whole = barOf(cells[k]) >= least;
@@ -137,9 +256,10 @@ bool SGSingBedHolds(SGSingBedPlan *plan, const SGSingLows *lows) {
     const bool follow = plan->does[kSGSingMashRest] == kSGSingSwaps || plan->does[kSGSingMashRest] == kSGSingLayers;
     if (turn >= 0) {
         // Where it is struck: the first sixteenth of that bar that is well over the one before it, or there from the bar's beginning on.
-        int struck = 0;
+        const int soonest = turn == plan->turns[kSGSingMashBass] / 4 ? 4 * (plan->turns[kSGSingMashBass] % 4) : 0;
+        int struck = soonest;
         while (struck < 15 && (cells[turn][struck] < 0.5f * least || (struck && cells[turn][struck] < 1.3f * cells[turn][struck - 1]))) struck++;
-        if (cells[turn][struck] < 0.5f * least) for (struck = 0; struck < 15 && cells[turn][struck] < 0.5f * least;) struck++;
+        if (cells[turn][struck] < 0.5f * least) for (struck = soonest; struck < 15 && cells[turn][struck] < 0.5f * least;) struck++;
         const int beat = 4 * turn + struck / 4, melody = MAX(plan->turns[kSGSingMashRest], 4 * turn + 4);
         int fades = plan->fades[kSGSingMashRest];
         while (fades > 4 && melody + fades > plan->glide) fades -= 4;
@@ -219,6 +339,11 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
             const float *const parts[2] = {in, in + clip->frames};
             float *const bent[2] = {room, room + count}, *const made[2] = {room + 2 * count, room + 3 * count};
             for (int c = 0; c < 2; c++) for (uint64_t i = 0; i < clip->frames; i++) in[(uint64_t)c * clip->frames + i] = clip->parts[p][c][i] * (1.0f / kSGSingLoopScale);
+            if (p == kSGSingMashBass) {
+                SGSingLows lows;
+                SGSingLowsOf(clip, plan.first, plan.own, &lows);
+                if (SGSingLowsFill(&lows)) SGSingLowsLay(&lows, clip, plan.first, plan.own, (float *const[2]){in, in + clip->frames});
+            }
             // Beats on from `start` at a frame, the tempo going evenly over; and the frame of one.
             SGSingMap source = ^double(double frame) {
                 double t = frame - (double)lead;

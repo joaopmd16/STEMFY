@@ -51,22 +51,21 @@ UIImage *SGRMashupSign(void);                  // the two circles that cross, a 
 @property (nonatomic, copy) void (^onStay)(void);
 - (void)showBar:(SGSingStemBar)bar paused:(BOOL)paused;
 @end
-// Round a disc (PlayerStemRing.m): a halo in the cover's color and a ring of spikes, about the view's own center. `low` and `high`, the bands
-// of the sound it shows (SGRSpectrum.h).
+// Round a disc (PlayerStemRing.m), about the view's own center: what its cover has at its edge, drawn on outward in rays, and a faint halo.
 @interface SGRStemRing : UIView
-- (instancetype)initWithSpikes:(NSInteger)count low:(NSInteger)low high:(NSInteger)high;
-@property (nonatomic, strong) UIColor *color;
-@property (nonatomic) CGFloat radius;   // the disc's
-// The bands from 0 to 1 (SGRStemBands), NULL for none; how loud what it is of is, 0 to 1; and how much of both shows. Answers that loudness as
-// it is drawn: up at once, down slowly.
-- (float)showBands:(const float *)bands loud:(float)loud strength:(float)strength seconds:(double)seconds;
+@property (nonatomic, strong) UIColor *color;                // the halo's
+@property (nonatomic, copy) NSArray<UIImage *> *rays;        // the short ones and the long, each SGRStemReach times as large as the disc
+@property (nonatomic) CGFloat radius;                        // the disc's
+// How loud what it is of is, 0 to 1, for each frame drawn. Answers that as it is drawn: up at once, down slowly.
+- (float)showLoud:(float)loud seconds:(double)seconds;
 @end
+static const CGFloat SGRStemReach = 1.6;
 float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them, -1 where no sound comes to be read
-// Behind the discs: the song's color as a light from where its disc is, and the next song's over it as that takes over. `share`, this one's.
+// Behind the discs: patches of the song's colors that drift, and the next song's in their place as that takes over. `share`, this one's.
 @interface SGRStemField : UIView
-- (void)showColor:(UIColor *)color next:(UIColor *)next share:(double)share;
+- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share;
 - (void)lightFrom:(CGPoint)center;
-- (void)soundLoud:(float)loud two:(BOOL)two seconds:(double)seconds;   // 0 to 1, for each frame drawn
+- (void)flow:(double)seconds loud:(float)loud two:(BOOL)two;   // for each frame drawn
 @end
 // The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
 // put away while the lyrics are open; and looked at again.

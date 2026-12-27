@@ -53,7 +53,9 @@ static __weak UIView *sg_host;
 @interface SGRStemSong : NSObject
 @property (nonatomic, copy) NSString *uri, *title, *artist;
 @property (nonatomic, strong) UIImage *cover;           // as Spotify has it
-@property (nonatomic, strong) UIImage *disc, *haze, *rays;   // round and soft at the edge, blurred and fading out, and the light round it
+@property (nonatomic, strong) UIImage *disc, *haze;   // round and soft at the edge, and blurred and fading out
+@property (nonatomic, copy) NSArray<UIImage *> *rays;   // what lies round it
+@property (nonatomic, copy) NSArray<UIColor *> *colors;   // the cover's main ones
 @property (nonatomic, strong) UIColor *tint;
 @end
 @implementation SGRStemSong {
@@ -64,7 +66,7 @@ static __weak UIView *sg_host;
 static void lightBall(CGContextRef into, CGFloat side) {
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     NSArray *shine = @[(id)[UIColor colorWithWhite:1 alpha:0.34].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.1].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
-    NSArray *shade = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.14].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor];
+    NSArray *shade = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.1].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.36].CGColor];
     const CGFloat shines[] = {0, 0.45, 1}, shades[] = {0.58, 0.8, 1};
     CGGradientRef light = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shine, shines), dark = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shade, shades);
     CGContextDrawRadialGradient(into, light, CGPointMake(side * 0.42, side * 0.16), 0, CGPointMake(side * 0.45, side * 0.24), side * 0.46, 0);
@@ -121,46 +123,64 @@ static UIImage *blurred(UIImage *image) {
     return haze;
 }
 
-// The light round a disc: what the cover has at its edge runs on outward in rays, the longer the lighter it is, and fades. The disc is
-// the middle of it, one part in kReach of its side.
-static const CGFloat kReach = 1.6;
-
-static UIImage *raysOf(UIImage *image) {
-    enum { kFrom = 256, kSide = 560 };
+// What lies round a disc: the cover itself drawn out of its edge along every radius, as a zoom does, so that the disc has no line where it ends. All
+// the way round it goes about as far, and it fades evenly: what is seen in it are the cover's own lines and colors, and no points. `far`, for
+// the longer one, which comes with the sound. It lies over the disc and begins a little inside it; the disc is the middle of it, one part
+// in SGRStemReach of its side.
+static UIImage *raysOf(UIImage *image, BOOL far) {
+    enum { kFrom = 256, kSide = 640, kRound = 1440, kDeep = 32, kOver = 8, kWaves = 12 };
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     uint8_t *cover = calloc(kFrom * kFrom, 4), *rays = calloc(kSide * kSide, 4);
+    // The cover from its edge in, added up along each radius: the mean of any stretch of one is two looks at it.
+    float (*sums)[kDeep + 1][3] = calloc(kRound, sizeof *sums), *streak = calloc(kRound, sizeof *streak);
     CGContextRef in = cover ? CGBitmapContextCreate(cover, kFrom, kFrom, 8, kFrom * 4, space, kCGImageAlphaNoneSkipLast | (uint32_t)kCGBitmapByteOrder32Big) : NULL;
     UIImage *made = nil;
-    if (in && rays && image.CGImage) {
+    if (in && rays && sums && streak && image.CGImage) {
         CGContextSetInterpolationQuality(in, kCGInterpolationHigh);
         CGContextDrawImage(in, CGRectMake(0, 0, kFrom, kFrom), image.CGImage);
-        // The edge's color all the way round, each from a short way in.
-        enum { kRound = 1440 };
-        static const int kIn = 6;
-        float (*edge)[4] = calloc(kRound, sizeof *edge);
-        for (int a = 0; edge && a < kRound; a++) {
-            float angle = a * 2 * (float)M_PI / kRound, c = cosf(angle), d = sinf(angle);
-            for (int k = 0; k < kIn; k++) {
-                float at = (0.99f - 0.018f * k) * kFrom / 2;
+        // In the light the disc is in, for the one to go on in the other.
+        CGContextTranslateCTM(in, 0, kFrom);
+        CGContextScaleCTM(in, 1, -1);
+        lightBall(in, kFrom);
+        for (int a = 0; a < kRound; a++) {
+            const float angle = a * 2 * (float)M_PI / kRound, c = cosf(angle), d = sinf(angle);
+            for (int k = 0; k < kDeep; k++) {
+                const float at = (0.985f - 0.38f * k / kDeep) * kFrom / 2;
                 const uint8_t *pixel = cover + 4 * ((int)fminf(kFrom - 1, kFrom / 2 + d * at) * kFrom + (int)fminf(kFrom - 1, kFrom / 2 + c * at));
-                for (int i = 0; i < 3; i++) edge[a][i] += pixel[i] / 255.0f / kIn;
+                for (int i = 0; i < 3; i++) sums[a][k + 1][i] = sums[a][k][i] + pixel[i];
             }
-            edge[a][3] = 0.3f * edge[a][0] + 0.59f * edge[a][1] + 0.11f * edge[a][2];
         }
-        for (int y = 0; edge && y < kSide; y++) {
+        // Of a cover in one color they are seen by a little more and less of it, from one to the next.
+        uint32_t chance = far ? 77 : 7;
+        float raw[kRound / 4], waves[kWaves];
+        for (int k = 0; k < kRound / 4; k++) chance = chance * 1664525u + 1013904223u, raw[k] = (float)(chance >> 8 & 0xffff) / 65535.0f;
+        for (int k = 0; k < kWaves; k++) chance = chance * 1664525u + 1013904223u, waves[k] = (float)(chance >> 8 & 0xffff) / 65535.0f;
+        for (int a = 0; a < kRound; a++) {
+            const float part = (a % 4) / 4.0f;
+            streak[a] = raw[a / 4] * (1 - part) + raw[(a / 4 + 1) % (kRound / 4)] * part;
+        }
+        for (int y = 0; y < kSide; y++) {
             for (int x = 0; x < kSide; x++) {
-                float dx = x + 0.5f - kSide / 2, dy = y + 0.5f - kSide / 2, far = hypotf(dx, dy) / (kSide / 2 / (float)kReach);
-                if (far >= (float)kReach || far < 0.9f) continue;
-                float angle = atan2f(dy, dx), place = (angle < 0 ? angle + 2 * (float)M_PI : angle) * kRound / (2 * (float)M_PI), part = place - floorf(place);
-                const float *one = edge[(int)place % kRound], *two = edge[((int)place + 1) % kRound];
-                float light = one[3] * (1 - part) + two[3] * part, out = fmaxf(0, far - 1) / (0.12f + 0.42f * light);
-                float shows = out >= 1 ? 0 : (1 - out) * (1 - out) * (0.35f + 0.65f * light);
+                const float dx = x + 0.5f - kSide / 2, dy = y + 0.5f - kSide / 2, away = hypotf(dx, dy) / (kSide / 2 / (float)SGRStemReach);
+                if (away >= (float)SGRStemReach || away <= 0.85f) continue;
+                const float angle = atan2f(dy, dx), place = (angle < 0 ? angle + 2 * (float)M_PI : angle) * kRound / (2 * (float)M_PI);
+                const int a = (int)place % kRound, wave = a / (kRound / kWaves);
+                const float turn = (float)(a % (kRound / kWaves)) / (kRound / kWaves), swell = waves[wave] + (waves[(wave + 1) % kWaves] - waves[wave]) * turn * turn * (3 - 2 * turn);
+                const float out = fmaxf(0, away - 0.97f) / ((far ? 0.40f : 0.24f) * (0.85f + 0.3f * swell));
+                if (out >= 1) continue;
+                const float left = 1 - out, begins = fminf(1, (away - 0.85f) / 0.12f);
+                const float shows = left * left * (3 - 2 * left) * (1 - (0.1f + 0.5f * out) * streak[a]) * begins * begins * (3 - 2 * begins);
+                // The farther out, the farther in the cover it is from.
+                const float from = fminf(out * 10, kDeep - kOver - 1), part = from - floorf(from);
+                const int k = (int)from;
                 uint8_t *pixel = rays + 4 * (y * kSide + x);
-                for (int i = 0; i < 3; i++) pixel[i] = (uint8_t)(255 * shows * (one[i] * (1 - part) + two[i] * part));
+                for (int i = 0; i < 3; i++) {
+                    const float low = sums[a][k][i] * (1 - part) + sums[a][k + 1][i] * part, high = sums[a][k + kOver][i] * (1 - part) + sums[a][k + kOver + 1][i] * part;
+                    pixel[i] = (uint8_t)(shows * (high - low) / kOver);
+                }
                 pixel[3] = (uint8_t)(255 * shows);
             }
         }
-        free(edge);
         CGContextRef out = CGBitmapContextCreate(rays, kSide, kSide, 8, kSide * 4, space, kCGImageAlphaPremultipliedLast | (uint32_t)kCGBitmapByteOrder32Big);
         CGImageRef picture = out ? CGBitmapContextCreateImage(out) : NULL;
         if (picture) made = [UIImage imageWithCGImage:picture];
@@ -171,7 +191,55 @@ static UIImage *raysOf(UIImage *image) {
     CGColorSpaceRelease(space);
     free(cover);
     free(rays);
+    free(sums);
+    free(streak);
     return made;
+}
+
+// The three colors a cover has the most of, the strongest first: the ones that are nearly gray count for little, and no two are of a kind. Of a
+// cover in one color they are that one, a darker and a warmer.
+static NSArray<UIColor *> *colorsOf(UIImage *image) {
+    enum { kSide = 40, kHues = 18 };
+    uint8_t pixels[kSide * kSide * 4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef into = CGBitmapContextCreate(pixels, kSide, kSide, 8, kSide * 4, space, kCGImageAlphaNoneSkipLast | (uint32_t)kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!into || !image.CGImage) {
+        CGContextRelease(into);
+        return nil;
+    }
+    CGContextSetInterpolationQuality(into, kCGInterpolationMedium);
+    CGContextDrawImage(into, CGRectMake(0, 0, kSide, kSide), image.CGImage);
+    CGContextRelease(into);
+    double weights[kHues] = {0}, sums[kHues][3] = {{0}}, gray = 0;
+    for (int i = 0; i < kSide * kSide; i++) {
+        const double c[3] = {pixels[4 * i] / 255.0, pixels[4 * i + 1] / 255.0, pixels[4 * i + 2] / 255.0};
+        const double most = fmax(c[0], fmax(c[1], c[2])), least = fmin(c[0], fmin(c[1], c[2])), range = most - least;
+        gray += most;
+        if (range < 0.06) continue;
+        double hue = most == c[0] ? (c[1] - c[2]) / range : most == c[1] ? 2 + (c[2] - c[0]) / range : 4 + (c[0] - c[1]) / range;
+        if (hue < 0) hue += 6;
+        const int k = (int)(hue / 6 * kHues) % kHues;
+        const double weight = range * (0.3 + range / fmax(most, 0.01));
+        weights[k] += weight;
+        for (int j = 0; j < 3; j++) sums[k][j] += weight * c[j];
+    }
+    double all = 0;
+    for (int k = 0; k < kHues; k++) all += weights[k];
+    NSMutableArray<UIColor *> *colors = [NSMutableArray array];
+    for (int n = 0; n < 3 && all > 8; n++) {
+        int best = -1;
+        for (int k = 0; k < kHues; k++) if (weights[k] > 0 && (best < 0 || weights[k] > weights[best])) best = k;
+        if (best < 0 || weights[best] < (n ? 0.05 : 0) * all) break;
+        [colors addObject:[UIColor colorWithRed:sums[best][0] / weights[best] green:sums[best][1] / weights[best] blue:sums[best][2] / weights[best] alpha:1]];
+        for (int k = -1; k <= 1; k++) weights[(best + k + kHues) % kHues] = 0;
+    }
+    if (!colors.count) [colors addObject:[UIColor colorWithWhite:fmax(0.3, fmin(gray / (kSide * kSide), 0.6)) alpha:1]];
+    CGFloat h = 0, s = 0, b = 0, a = 0;
+    [colors[0] getHue:&h saturation:&s brightness:&b alpha:&a];
+    if (colors.count < 2) [colors addObject:[UIColor colorWithHue:h saturation:s brightness:MAX(0.34, b * 0.5) alpha:1]];
+    if (colors.count < 3) [colors addObject:[UIColor colorWithHue:fmod(h + 0.06, 1) saturation:s brightness:MIN(1, b * 1.1) alpha:1]];
+    return colors;
 }
 
 - (void)setCover:(UIImage *)cover {
@@ -188,12 +256,15 @@ static UIImage *raysOf(UIImage *image) {
             song.disc = disc;
             SGRPlayerStemsRefresh();
         });
-        UIImage *haze = faded(blurred(cover), 256, 0, NO), *rays = raysOf(cover);
+        NSArray<UIColor *> *colors = colorsOf(cover);
+        UIImage *haze = faded(blurred(cover), 256, 0, NO), *near = raysOf(cover, NO), *far = raysOf(cover, YES);
+        NSArray<UIImage *> *rays = near && far ? @[near, far] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             SGRStemSong *song = weakSelf;
             if (!song || song->_cover != cover) return;
             song.haze = haze;
             song.rays = rays;
+            song.colors = colors;
             SGRPlayerStemsRefresh();
         });
     });
@@ -339,8 +410,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 - (void)setTold:(BOOL)told animated:(BOOL)animated;
 @property (nonatomic, readonly) BOOL told;
 @property (nonatomic, readonly) SGRStemRing *ring;
-// As the part sounds, 0 to 1: a little larger, its ring longer and its light brighter.
-- (void)soundLoud:(float)loud bands:(const float *)bands strength:(float)strength seconds:(double)seconds;
+// As the part sounds, 0 to 1: a little larger, and what is round it longer and brighter.
+- (void)soundLoud:(float)loud seconds:(double)seconds;
 // One song's cover goes over into the other's, in `seconds`, as the part itself does.
 - (void)showSong:(SGRStemSong *)song in:(NSTimeInterval)seconds;
 @end
@@ -360,13 +431,12 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 
 - (instancetype)initWithPart:(SGSingMixPart)part {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    // The bands a voice, a kit, a bass and a melody are mostly in.
-    static const NSInteger kBands[kSGSingMixParts][2] = {{8, 19}, {0, 23}, {0, 8}, {5, 21}};
-    _ring = [[SGRStemRing alloc] initWithSpikes:64 low:kBands[part][0] high:kBands[part][1]];
-    [self addSubview:_ring];
     _disc = [SGRStemDisc new];
     _disc.userInteractionEnabled = NO;
     [self addSubview:_disc];
+    // Over the disc, which goes over into it.
+    _ring = [SGRStemRing new];
+    [self addSubview:_ring];
     _rim = [UIView new];
     _rim.userInteractionEnabled = NO;
     _rim.layer.borderWidth = 2.5;
@@ -457,9 +527,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     else change();
 }
 
-- (void)soundLoud:(float)loud bands:(const float *)bands strength:(float)strength seconds:(double)seconds {
-    const float shown = [_ring showBands:bands loud:loud strength:strength seconds:seconds];
-    const CGFloat scale = 1 + 0.08 * fminf(1, shown * strength);
+- (void)soundLoud:(float)loud seconds:(double)seconds {
+    const CGFloat scale = 1 + 0.08 * fminf(1, [_ring showLoud:loud seconds:seconds]);
     if (fabs(scale - _beats) < 0.001) return;
     _beats = scale;
     [CATransaction begin];
@@ -478,7 +547,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _volume = volume;
     _name.text = volume == 1 ? _called : [NSString stringWithFormat:@"%@ · %.0f%%", _called, volume * 100];
     if (_told) _rim.alpha = _over.alpha = _badge.alpha = 0.35 + 0.65 * volume;
-    _disc.alpha = 0.3 + 0.7 * volume;
+    _disc.alpha = _ring.alpha = 0.3 + 0.7 * volume;
 }
 
 // Held still it is heard alone; dragged up or down from there it is as loud as the finger says, the whole way in a hundred points and
@@ -608,7 +677,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 @implementation SGRStemDeck {
     UIView *_drop;                      // the two discs and what is between them, masked to their outline
     CAShapeLayer *_shapes[3];
-    UIImageView *_glow[2], *_wash[2];
+    UIImageView *_wash[2];
     SGRStemDisc *_discs[2], *_third;
     struct { Spring x, y, r; } _where[3];   // the third disc's is the last
     NSInteger _main;                    // which of the two is the song that plays alone, or the one gone over from
@@ -631,7 +700,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     BOOL _splits;                       // they are on their way
     CAShapeLayer *_goo[2];              // what they are held to either disc by meanwhile
     SGRStemRing *_rings[2];
-    CADisplayLink *_beats;              // draws the rings while the song plays
+    CADisplayLink *_beats;              // moves what is round the discs and behind them while the song plays
     BOOL _hears;                        // the sound is asked for (SGRPlayerSoundWanted)
     CFTimeInterval _beatAt;
     float _rate;                        // times a second they are drawn
@@ -652,7 +721,6 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     SGSingLeave _forcedAs;              // what the hold, or a tap on the disc's button, asked for
     CFAbsoluteTime _forcedAt;
     NSUInteger _holds, _looks;
-    CFTimeInterval _pulsed;             // the beat the glow last swelled on, or is to
     CFAbsoluteTime _tappedPlay;
 }
 
@@ -671,14 +739,6 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
     _saved = [NSMutableDictionary dictionary];
-    for (int i = 0; i < 2; i++) {
-        _rings[i] = [[SGRStemRing alloc] initWithSpikes:120 low:0 high:SGRSpectrumBands - 1];
-        [self addSubview:_rings[i]];
-    }
-    for (int i = 0; i < 2; i++) {
-        _glow[i] = [UIImageView new];
-        [self addSubview:_glow[i]];
-    }
     _drop = [UIView new];
     CALayer *mask = [CALayer layer];
     for (int i = 0; i < 3; i++) {
@@ -703,6 +763,11 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
         UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(discHeld:)];
         hold.minimumPressDuration = kHold;
         [_discs[i] addGestureRecognizer:hold];
+    }
+    // Over the discs, which go over into them.
+    for (int i = 0; i < 2; i++) {
+        _rings[i] = [SGRStemRing new];
+        [self addSubview:_rings[i]];
     }
     _third = [SGRStemDisc new];
     _third.userInteractionEnabled = NO;
@@ -906,9 +971,8 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     if (_looks % 10 == 1) [self showNote];
     [self showRims];
     [self beatOn:!state.isPaused && state.isPlaying && !_bare];
-    if (!state.isPaused) [self pulse];
-    const double share = _two ? SGSingMashupShare() : 1;
-    [self.field showColor:_discs[_main].song.tint next:_two ? _discs[1 - _main].song.tint : nil share:share];
+    [self.field showColors:_discs[_main].song.colors next:_two ? _discs[1 - _main].song.colors : nil share:_two ? SGSingMashupShare() : 1];
+    if (!_beats) [self.field flow:kLook loud:0 two:NO];   // nothing else moves it, and its colors are to be right all the same
 }
 
 // The rings, drawn from the sound while there is any.
@@ -927,12 +991,10 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     if (on != _hears) SGRPlayerSoundWanted(_hears = on);
     if (on == (_beats != nil)) return;
     if (!on) {
-        // They sink to nothing by themselves.
         [_beats invalidate];
         _beats = nil;
-        for (int i = 0; i < 2; i++) [_rings[i] showBands:NULL loud:0 strength:1 seconds:9];
-        for (SGRStemPart *part in _parts) [part soundLoud:0 bands:NULL strength:1 seconds:9];
-        [self.field soundLoud:0 two:NO seconds:9];
+        for (int i = 0; i < 2; i++) [_rings[i] showLoud:0 seconds:9];
+        for (SGRStemPart *part in _parts) [part soundLoud:0 seconds:9];
         return;
     }
     // repeats: the rings follow the sound, which changes with every frame; ends when the song is paused, or the deck leaves its window
@@ -949,28 +1011,25 @@ static float seenLoud(float level) { return fminf(1, powf(fmaxf(0, level) / 0.2f
     if (seconds < 0.72 / _rate) return;   // no more often than that, whatever else the screen does
     _beatAt = link.targetTimestamp;
     float bands[SGRSpectrumBands], song[kSGSingMixParts] = {0}, other[kSGSingMixParts] = {0};
-    // Without the sound the rings go, and only how loud each part is moves the discs.
-    const float all = SGRStemBands(bands), most = fmaxf(0, all);
-    const float *const heard = all < 0 ? NULL : bands;
+    const float most = fmaxf(0, SGRStemBands(bands));
     const BOOL told = SGSingMashupHeard(song, other);
-    // Two songs together have more of it.
-    const float strength = _two ? 1.3f : 1;
     if (_open || _splits) {
         for (NSInteger i = 0; i < kSGSingMixParts; i++) {
             const float level = told ? MAX(song[i], other[i]) : most * 0.1f;
-            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:heard strength:strength * (0.2f + 1.1f * seenLoud(level)) seconds:seconds];
+            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) seconds:seconds];
         }
     }
-    float loud = 0;
-    for (NSInteger i = 0; told && i < kSGSingMixParts; i++) loud = fmaxf(loud, MAX(song[i], other[i]));
-    [self.field soundLoud:told ? 0.55f * seenLoud(loud) + 0.45f * most : most two:_two seconds:seconds];
+    float louds[2] = {0};
+    for (NSInteger i = 0; told && i < kSGSingMixParts; i++) louds[0] = fmaxf(louds[0], song[i]), louds[1] = fmaxf(louds[1], other[i]);
+    [self.field flow:seconds loud:told ? seenLoud(fmaxf(louds[0], louds[1])) : most two:_two];
     if (_open) return;
     const float share = _two ? (float)SGSingMashupShare() : 1;
     for (int i = 0; i < 2; i++) {
         const BOOL first = i == _main;
         if (!first && !_two) continue;
-        const float has = !_two ? 1 : 0.45f + 0.55f * (first ? share : 1 - share);
-        [_rings[i] showBands:heard loud:most * has strength:strength * has seconds:seconds];
+        // One song alone is all of what is heard; of two, each by what is its own.
+        const float has = !_two ? 1 : 0.4f + 0.6f * (first ? share : 1 - share), loud = !told ? most : !_two ? fmaxf(louds[0], louds[1]) : louds[first ? 0 : 1];
+        [_rings[i] showLoud:has * (told ? seenLoud(loud) : loud) seconds:seconds];
     }
 }
 
@@ -984,28 +1043,6 @@ static float seenLoud(float level) { return fminf(1, powf(fmaxf(0, level) / 0.2f
     NSString *note = _two || _open || _bare ? nil : SGSingMashupNote();
     if (note == _note.text || [note isEqualToString:_note.text]) return;
     _note.text = note;
-}
-
-// The light behind the discs swells on each beat and sinks until the next: one animation a beat, which the render server plays.
-- (void)pulse {
-    double period = 0, next = 0;
-    if (_open || _bare || SGRReduceMotion() || !SGSingMashupBeat(&period, &next) || next > 0.16) return;
-    CFTimeInterval at = CACurrentMediaTime() + next;
-    if (at - _pulsed < period * 0.6) return;
-    _pulsed = at;
-    for (int i = 0; i < 2; i++) {
-        CALayer *layer = _glow[i].layer;
-        CFTimeInterval begins = [layer convertTime:at fromLayer:nil];
-        CABasicAnimation *swells = [CABasicAnimation animationWithKeyPath:@"transform.scale"], *lights = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        swells.fromValue = @1.05, swells.toValue = @1;
-        lights.fromValue = @1, lights.toValue = @0.82;
-        for (CABasicAnimation *animation in @[swells, lights]) {
-            animation.beginTime = begins;
-            animation.duration = fmin(period, 0.7);
-            animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            [layer addAnimation:animation forKey:animation.keyPath];
-        }
-    }
 }
 
 - (BOOL)wantsTwo:(SGSingStemBar)bar {
@@ -1145,8 +1182,7 @@ static BOOL sg_reading;
         if (i == 2) break;
         // The picture ends a little inside its circle, and its own colors go on from there.
         _wash[i].bounds = CGRectMake(0, 0, r[i] * 3.6, r[i] * 3.6);
-        _glow[i].bounds = CGRectMake(0, 0, r[i] * 2 * kReach, r[i] * 2 * kReach);
-        _wash[i].center = _glow[i].center = _rings[i].center = at[i];
+        _wash[i].center = _rings[i].center = at[i];
         _rings[i].radius = r[i];
         CGPathRef circle = CGPathCreateWithEllipseInRect(CGRectMake(at[i].x - r[i], at[i].y - r[i], 2 * r[i], 2 * r[i]), NULL);
         _shapes[i].path = _shapes[i].shadowPath = circle;
@@ -1170,15 +1206,21 @@ static BOOL sg_reading;
     _middle.center = cross;
 
     // The first song's name at the right of its disc, the second's at the left of its own.
-    CGFloat edge = SGRSideMargin, width = self.bounds.size.width, gap = 12;
+    CGFloat edge = SGRSideMargin, width = self.bounds.size.width, gap = 16;
     CGFloat height = [_names[0] height], from = at[_main].x + r[_main] + gap, to = at[other].x - r[other] - gap;
     CGRect names[2] = {CGRectMake(from, round(at[_main].y - r[_main] * 0.35 - height / 2), MAX(0, width - edge - from), height),
                        CGRectMake(edge, round(at[other].y + r[other] * 0.35 - height / 2), MAX(0, to - edge), height)};
     // Neither over the other's disc: out of its way, up for the first and down for the second.
     for (int i = 0; i < 2; i++) {
         const NSInteger by = i ? _main : other;
-        for (int k = 0; k < 30 && touches(names[i], at[by], r[by] + 6); k++) names[i].origin.y += i ? 4 : -4;
+        for (int k = 0; k < 30 && touches(names[i], at[by], r[by] * 1.12 + 6); k++) names[i].origin.y += i ? 4 : -4;
+    }
+    // Nor over each other; and with hardly any room for one, none of it rather than two letters and dots.
+    const CGFloat into = CGRectGetMaxY(names[0]) + 6 - CGRectGetMinY(names[1]);
+    if (into > 0 && CGRectGetMaxX(names[1]) > CGRectGetMinX(names[0])) names[0].origin.y -= into / 2, names[1].origin.y += into / 2;
+    for (int i = 0; i < 2; i++) {
         _names[i].frame = names[i];
+        _names[i].title.alpha = _names[i].artist.alpha = MAX(0, MIN((names[i].size.width - 48) / 24, 1));
     }
     [self layoutSlot];
 }
@@ -1249,7 +1291,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius) {
     const CGFloat alpha = _open || _splits || _away ? 0 : 1;
     _drop.alpha = alpha;
     void (^round)(void) = ^{
-        for (int i = 0; i < 2; i++) self->_glow[i].alpha = alpha, self->_rings[i].alpha = alpha * (i == self->_main || self->_two ? 1 : 0);
+        for (int i = 0; i < 2; i++) self->_rings[i].alpha = alpha * (i == self->_main || self->_two ? 1 : 0);
     };
     if (animated) SGRAnimate(SGRMotionFade, round, nil);
     else round();
@@ -1340,7 +1382,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius) {
         SGRStemDisc *disc = _discs[i];
         disc.song = disc.song;   // its picture may be made by now
         if (_wash[i].image != disc.song.haze) _wash[i].image = disc.song.haze;
-        if (_glow[i].image != disc.song.rays) _glow[i].image = disc.song.rays;
+        _rings[i].rays = disc.song.rays;
         _rings[i].color = disc.song.tint;
         disc.accessibilityLabel = disc.song.title;
         disc.isAccessibilityElement = i == _main || _two;
@@ -1362,7 +1404,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius) {
         // On the way over each part's cover goes as the part does: the drums, the bass, the melody, and the voice last.
         [view showSong:SGSingMashupIsNext((SGSingMixPart)i) ? next : first in:self->_splits ? 0.35 : i == SGSingMixMelody ? 1.6 : 0.5];
         view.accessibilityValue = view.disc.song.title;
-        view.ring.color = view.disc.song.tint;
+        view.ring.color = view.disc.song.tint, view.ring.rays = view.disc.song.rays;
     }];
     // The field behind is of the song that is heard, which Spotify's own news run ahead of.
     if (first.cover) SGRPlayerFieldHoldArtwork(first.cover, first.uri);
@@ -1476,7 +1518,7 @@ static UIControl *addControl(void) {
         for (SGRStemPart *part in _parts) {
             // By how it was left the last time: seen from the next frame on as the disc it comes out of.
             part.disc.song = _discs[SGSingMashupIsNext((SGSingMixPart)[_parts indexOfObject:part]) && _two ? 1 - _main : _main].song;
-            part.ring.color = part.disc.song.tint;
+            part.ring.color = part.disc.song.tint, part.ring.rays = part.disc.song.rays;
             [part setTold:NO animated:NO];
             part.alpha = 1;
         }
@@ -1535,7 +1577,7 @@ static UIControl *addControl(void) {
         part.transform = CGAffineTransformIdentity;
         part.center = _homes[i];
         part.hidden = !_open;
-        part.ring.alpha = 1;
+        part.ring.alpha = 0.3 + 0.7 * part.volume;
         [part setTold:_open animated:_open];
     }
     [self showDiscs:!_open];
@@ -1560,7 +1602,7 @@ static UIControl *addControl(void) {
         part.center = at;
         part.transform = CGAffineTransformMakeScale(scale, scale);
         // Four rings in one place would be a tangle: each has its own once it is by itself.
-        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1));
+        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1)) * (0.3 + 0.7 * part.volume);
         if (_open && t > kNamed && !part.told) [part setTold:YES animated:YES];
         // What it leaves behind shrinks as it goes, and holds on to it for a while.
         const CGFloat left = radius * MAX(0, 1 - 1.5 * t);

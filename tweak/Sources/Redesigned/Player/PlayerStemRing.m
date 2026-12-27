@@ -1,28 +1,17 @@
-// What the stem mode's discs have round them (PlayerStems.m), drawn from the sound that is heard: a halo in the cover's color, and a ring of
-// spikes, as long as each band of the sound is loud (SGRSpectrum.h). And the field behind them: the cover's color as a light from where the
-// disc is, dark at the edges, one song's going over into the next one's.
+// What the stem mode's discs have round them (PlayerStems.m), and the field behind them.
 //
-// A ring is one path of a shape layer, made anew for each frame it is told of; its owner tells it, and only while the song plays.
-// Threading: main thread only.
+//     The edge     the cover drawn out of its edge along every radius, as a zoom does: two pictures of that (PlayerStems.m makes them), a
+//                  short one that is always there and a long one that comes with the sound, each a little larger the louder it is. They lie
+//                  over the disc, which has no line where it ends
+//     The field    three soft patches of the cover's main colors that drift and change their shape, over a dark one of the first; those of
+//                  the next song come through in their place, one after the other, as that song takes over
+//
+// Both are pictures the render server lays together: all that is done for a frame is to move them. Their owner tells them each frame, and only
+// while the song plays. Threading: main thread only.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "PlayerMix.h"
 #import "SGRSpectrum.h"
-
-@implementation SGRStemRing {
-    UIImageView *_halo;
-    CAShapeLayer *_spikes, *_shine;     // the shine: the same path, wide and faint under it
-    NSInteger _count, _low, _high;
-    float _lengths[128], _loud, _seen;
-    double _drifts;
-}
-
-// How long a spike is against the others for the same sound, by its place: no two beside each other alike, and not the same on both sides.
-static float shareOf(NSInteger i, double drifts) {
-    const float x = (float)i, slow = (float)drifts;
-    const float wild = sinf(x * 12.9898f) * 43758.547f, own = wild - floorf(wild);
-    return 0.42f + 0.38f * own + 0.34f * (0.5f + 0.5f * sinf(x * 0.61f + slow * 0.9f + 1.7f * sinf(x * 0.13f - slow * 0.37f)));
-}
 
 // White in the middle and gone at its edge, for the halo's color to be laid on.
 static UIImage *lightImage(void) {
@@ -45,23 +34,47 @@ static UIImage *lightImage(void) {
     return light;
 }
 
-- (instancetype)initWithSpikes:(NSInteger)count low:(NSInteger)low high:(NSInteger)high {
-    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+// The halo: nothing over the disc, whose edge is at two thirds of it, and from there out as the light above.
+static UIImage *haloImage(void) {
+    static UIImage *halo;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const CGFloat side = 240;
+        UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            NSArray *colors = @[(id)[UIColor colorWithWhite:1 alpha:0].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.42].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.32].CGColor,
+                                (id)[UIColor colorWithWhite:1 alpha:0.09].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+            const CGFloat at[] = {0.58, 0.67, 0.72, 0.86, 1};
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, at);
+            CGContextDrawRadialGradient(context.CGContext, gradient, CGPointMake(side / 2, side / 2), 0, CGPointMake(side / 2, side / 2), side / 2, 0);
+            CGGradientRelease(gradient);
+            CGColorSpaceRelease(space);
+        }];
+        halo = [drawn imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    });
+    return halo;
+}
+
+@implementation SGRStemRing {
+    UIImageView *_halo, *_edges[2];
+    float _loud;
+    double _drifts;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO;
-    _count = MIN(count, 128), _low = low, _high = MIN(high, SGRSpectrumBands - 1);
-    _halo = [[UIImageView alloc] initWithImage:lightImage()];
-    _halo.alpha = 0.5;
+    _halo = [[UIImageView alloc] initWithImage:haloImage()];
     _halo.center = CGPointZero;   // the view has no size: all of it lies about its own center
     [self addSubview:_halo];
-    _shine = [CAShapeLayer layer];
-    _spikes = [CAShapeLayer layer];
-    for (CAShapeLayer *layer in @[_shine, _spikes]) {
-        layer.fillColor = nil;
-        layer.lineCap = kCALineCapRound;
-        layer.opacity = 0;   // no sound, no ring
-        [self.layer addSublayer:layer];
+    for (int i = 0; i < 2; i++) {
+        _edges[i] = [UIImageView new];
+        _edges[i].center = CGPointZero;
+        // The long one lies under the short one.
+        [self insertSubview:_edges[i] aboveSubview:_halo];
     }
     self.color = nil;
+    [self draw];
     return self;
 }
 
@@ -70,11 +83,12 @@ static UIImage *lightImage(void) {
     if ([color isEqual:_color]) return;
     _color = color;
     _halo.tintColor = color;
-    // The spikes lighter than what they shine with.
-    CGFloat h = 0, s = 0, b = 0, a = 0;
-    UIColor *light = [color getHue:&h saturation:&s brightness:&b alpha:&a] ? [UIColor colorWithHue:h saturation:s * 0.72 brightness:MIN(1, b * 0.6 + 0.45) alpha:1] : color;
-    _spikes.strokeColor = light.CGColor;
-    _shine.strokeColor = [color colorWithAlphaComponent:0.3].CGColor;
+}
+
+- (void)setRays:(NSArray<UIImage *> *)rays {
+    if (rays == _rays) return;
+    _rays = rays;
+    for (NSUInteger i = 0; i < 2; i++) _edges[i].image = i < rays.count ? rays[i] : nil;
 }
 
 - (void)setRadius:(CGFloat)radius {
@@ -82,57 +96,29 @@ static UIImage *lightImage(void) {
     _radius = radius;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    const CGFloat side = radius * 3.3;
-    _halo.bounds = CGRectMake(0, 0, side, side);
-    _spikes.lineWidth = fmax(1.1, radius * 0.02);
-    _shine.lineWidth = _spikes.lineWidth * 3.6;
-    [self drawSpikes];
+    _halo.bounds = CGRectMake(0, 0, radius * 3, radius * 3);
+    for (int i = 0; i < 2; i++) _edges[i].bounds = CGRectMake(0, 0, radius * 2 * SGRStemReach, radius * 2 * SGRStemReach);
     [CATransaction commit];
 }
 
-- (void)drawSpikes {
-    if (_radius < 4) {
-        _spikes.path = _shine.path = NULL;
-        return;
-    }
-    CGMutablePathRef path = CGPathCreateMutable();
-    const CGFloat from = _radius * 1.035;
-    for (NSInteger i = 0; i < _count; i++) {
-        const float length = _lengths[i] * shareOf(i, _drifts);
-        if (length < 0.012f) continue;   // nothing rather than a dot
-        const CGFloat to = from + _radius * 0.52 * length, angle = 2 * M_PI * (CGFloat)i / (CGFloat)_count + M_PI_2, x = cos(angle), y = sin(angle);
-        CGPathMoveToPoint(path, NULL, x * from, y * from);
-        CGPathAddLineToPoint(path, NULL, x * to, y * to);
-    }
-    _spikes.path = _shine.path = path;
-    CGPathRelease(path);
+- (void)draw {
+    // The long ones never all at once: they come and go a little by themselves as well.
+    const float breathes = 0.8f + 0.2f * sinf((float)_drifts * 2.3f);
+    _halo.alpha = 0.16 + 0.34 * _loud;
+    _edges[0].alpha = 0.8 + 0.2 * _loud;
+    _edges[1].alpha = fminf(1, 0.12f + 1.15f * _loud * breathes);
+    const CGFloat near = 1 + 0.03 * _loud, far = 0.98 + 0.11 * _loud;
+    _edges[0].transform = CGAffineTransformMakeScale(near, near);
+    _edges[1].transform = CGAffineTransformMakeScale(far, far);
 }
 
-- (float)showBands:(const float *)bands loud:(float)loud strength:(float)strength seconds:(double)seconds {
+- (float)showLoud:(float)loud seconds:(double)seconds {
     // Up with the sound, and down at leisure.
-    const float up = 1 - expf(-(float)seconds / 0.03f), down = 1 - expf(-(float)seconds / 0.24f);
-    _loud += (loud - _loud) * (loud > _loud ? up : down);
+    _loud += (loud - _loud) * (1 - expf(-(float)seconds / (loud > _loud ? 0.03f : 0.3f)));
     _drifts += fmin(seconds, 0.1);
-    float most = 0;
-    const NSInteger half = _count / 2;
-    for (NSInteger i = 0; i <= half; i++) {
-        // The lowest band at the foot, and the same up both sides.
-        const float place = _low + (_high - _low) * (float)i / (float)half;
-        const NSInteger one = (NSInteger)place, two = MIN(one + 1, _high);
-        const float part = place - (float)one, level = bands ? bands[one] * (1 - part) + bands[two] * part : 0;
-        // What is loud stands out from what is nearly so.
-        const float to = fminf(1.35f, powf(level, 1.35f) * strength);
-        most = fmaxf(most, to);
-        float *length = &_lengths[i];
-        *length += (to - *length) * (to > *length ? up : down);
-        if (i > 0 && i < half) _lengths[_count - i] = *length;
-    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _seen += (fminf(1, most * 8) - _seen) * (most > 0.02f ? up : down);
-    [self drawSpikes];
-    _spikes.opacity = _shine.opacity = _seen < 0.02f ? 0 : _seen;
-    _halo.alpha = fmin(1, 0.3 + 0.7 * _loud * strength);
+    [self draw];
     [CATransaction commit];
     return _loud;
 }
@@ -158,114 +144,108 @@ float SGRStemBands(float bands[]) {
 
 #pragma mark - the field
 
+enum { kPatches = 3 };
+
 @implementation SGRStemField {
-    CAGradientLayer *_lights[2], *_bloom;   // the bloom: what swells with the sound, over both
-    UIColor *_colors[2];
-    CGPoint _center;
-    float _loud, _over;
+    UIImageView *_patches[2][kPatches];   // of two songs, in the same places
+    NSArray<UIColor *> *_colors[2];
+    int _front;                           // which of the two is the song that plays
+    float _shows[2][kPatches], _goes, _loud;
     double _drifts;
+    CGPoint _center;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO;
-    self.backgroundColor = [UIColor colorWithWhite:0.03 alpha:0.55];
-    for (int i = 0; i < 2; i++) {
-        _lights[i] = [CAGradientLayer layer];
-        _lights[i].type = kCAGradientLayerRadial;
-        _lights[i].locations = @[@0, @0.28, @0.62, @1];
-        _lights[i].opacity = i ? 0 : 1;
-        [self.layer addSublayer:_lights[i]];
+    self.clipsToBounds = YES;
+    self.backgroundColor = [UIColor colorWithWhite:0.03 alpha:0.96];
+    for (int s = 0; s < 2; s++) {
+        for (int i = 0; i < kPatches; i++) {
+            _patches[s][i] = [[UIImageView alloc] initWithImage:lightImage()];
+            _patches[s][i].alpha = 0;
+            [self addSubview:_patches[s][i]];
+        }
     }
-    _bloom = [CAGradientLayer layer];
-    _bloom.type = kCAGradientLayerRadial;
-    _bloom.startPoint = CGPointMake(0.5, 0.5), _bloom.endPoint = CGPointMake(1, 1);
-    _bloom.locations = @[@0, @0.35, @0.7, @1];
-    _bloom.opacity = 0;
-    [self.layer addSublayer:_bloom];
     return self;
 }
 
-// The cover's color, fuller than it is there; a gray one stays gray.
+// A cover's color as the field has it: fuller than it is there, but a gray one stays gray; and never so light that white words are lost on it.
 static UIColor *full(UIColor *color, CGFloat bright, CGFloat alpha) {
     CGFloat h = 0, s = 0, b = 0, a = 0;
     if (![color getHue:&h saturation:&s brightness:&b alpha:&a]) h = s = 0, b = 0.5;
-    return [UIColor colorWithHue:h saturation:s < 0.1 ? s : MIN(1, s * 1.35 + 0.16) brightness:MIN(0.78, MAX(b, 0.55)) * bright alpha:alpha];
+    return [UIColor colorWithHue:h saturation:s < 0.12 ? s : MIN(1, s * 1.25 + 0.12) brightness:MIN(0.7, MAX(b, 0.34)) * bright alpha:alpha];
 }
 
-static NSArray *lightOf(UIColor *color) {
-    return @[(id)full(color, 0.86, 0.94).CGColor, (id)full(color, 0.52, 0.93).CGColor, (id)full(color, 0.17, 0.94).CGColor, (id)[UIColor colorWithWhite:0.008 alpha:0.97].CGColor];
+static UIColor *between(UIColor *one, UIColor *other, CGFloat part) {
+    CGFloat a[4] = {0}, b[4] = {0};
+    [one getRed:&a[0] green:&a[1] blue:&a[2] alpha:&a[3]];
+    [other getRed:&b[0] green:&b[1] blue:&b[2] alpha:&b[3]];
+    for (int i = 0; i < 4; i++) a[i] += (b[i] - a[i]) * part;
+    return [UIColor colorWithRed:a[0] green:a[1] blue:a[2] alpha:a[3]];
 }
 
-- (void)soundLoud:(float)loud two:(BOOL)two seconds:(double)seconds {
-    const float up = 1 - expf(-(float)seconds / 0.05f), down = 1 - expf(-(float)seconds / 0.38f);
-    _loud += (loud - _loud) * (loud > _loud ? up : down);
-    _drifts += fmin(seconds, 0.1);
-    // More of it while two songs are there; and it wanders a little, slowly.
-    const float swells = two ? 1.5f : 1;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _bloom.opacity = fminf(0.85f, _loud * 0.55f * swells);
-    const CGFloat scale = 1 + 0.2 * _loud * swells;
-    _bloom.transform = CATransform3DTranslate(CATransform3DMakeScale(scale, scale, 1), 16 * sin(_drifts * 0.43), 20 * sin(_drifts * 0.31 + 1), 0);
-    [CATransaction commit];
+- (void)setColors:(NSArray<UIColor *> *)colors of:(int)which {
+    _colors[which] = colors;
+    for (int i = 0; i < kPatches && colors.count; i++) _patches[which][i].tintColor = full(colors[(NSUInteger)i % colors.count], 1, 1);
 }
 
-- (void)showColor:(UIColor *)color next:(UIColor *)next share:(double)share {
-    UIColor *to[2] = {color, next};
-    for (int i = 0; i < 2; i++) {
-        if (!to[i] || [to[i] isEqual:_colors[i]]) continue;
-        // The one that was coming is the one there is by now: nothing is to be seen of that.
-        const BOOL took = i == 0 && _colors[1] && [to[0] isEqual:_colors[1]];
-        _colors[i] = to[i];
-        [CATransaction begin];
-        [CATransaction setAnimationDuration:took ? 0 : 0.9];
-        [CATransaction setDisableActions:took];
-        _lights[i].colors = lightOf(to[i]);
-        if (took) _lights[1].opacity = 0;
-        [CATransaction commit];
-        _over = -1;
+- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share {
+    // The one that was coming is the one there is by now, and what is seen of it goes on from there.
+    if (colors.count && ![colors isEqualToArray:_colors[_front]]) {
+        if ([colors isEqualToArray:_colors[1 - _front]]) _front = 1 - _front;
+        else [self setColors:colors of:_front];
     }
-    const float over = next ? (float)fmax(0, fmin(1 - share, 1)) : 0;
-    // The bloom is of the song that is heard the most of the two.
-    const float most = over > 0.5f;
-    if (most != _over && _colors[(int)most]) {
-        _over = most;
-        UIColor *of = _colors[(int)most];
-        [CATransaction begin];
-        [CATransaction setAnimationDuration:0.9];
-        _bloom.colors = @[(id)full(of, 1.25, 0.8).CGColor, (id)full(of, 1.1, 0.36).CGColor, (id)full(of, 1, 0.1).CGColor, (id)full(of, 1, 0).CGColor];
-        [CATransaction commit];
-    }
-    if (fabsf(_lights[1].opacity - over) < 0.01f) return;
-    [CATransaction begin];
-    [CATransaction setAnimationDuration:0.8];
-    _lights[1].opacity = over;
-    [CATransaction commit];
+    if (next.count && ![next isEqualToArray:_colors[1 - _front]]) [self setColors:next of:1 - _front];
+    _goes = next.count ? (float)fmax(0, fmin(1 - share, 1)) : 0;
+    if (!_colors[1 - _front].count) _goes = 0;
 }
 
 - (void)lightFrom:(CGPoint)center {
     if (fabs(center.x - _center.x) < 0.5 && fabs(center.y - _center.y) < 0.5) return;
     _center = center;
-    [self setNeedsLayout];
+    [self flow:0 loud:_loud two:NO];
+}
+
+- (void)flow:(double)seconds loud:(float)loud two:(BOOL)two {
+    const CGSize size = self.bounds.size;
+    if (size.width < 1) return;
+    _loud += (loud - _loud) * (1 - expf(-(float)seconds / (loud > _loud ? 0.06f : 0.45f)));
+    _drifts += fmin(seconds, 0.1) * (two ? 1.5 : 1);
+    // Round the disc, at one side and low on the other: where each of them is about, as shares of the screen, and how it wanders.
+    static const float kAt[kPatches][2] = {{-0.18f, -0.10f}, {0.42f, 0.16f}, {-0.22f, 0.40f}}, kWay[kPatches][2] = {{0.34f, 0.17f}, {0.38f, 0.24f}, {0.40f, 0.18f}};
+    static const float kSpeed[kPatches][2] = {{0.41f, 0.29f}, {0.31f, 0.47f}, {0.37f, 0.23f}}, kSide[kPatches] = {1.75f, 1.5f, 1.6f};
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    float next = 0;
+    for (int i = 0; i < kPatches; i++) {
+        const double t = _drifts, slow = 0.5 * sin(t * 0.17 + 2.1 * i);
+        const CGFloat x = _center.x + size.width * (kAt[i][0] + kWay[i][0] * sin(t * kSpeed[i][0] + 1.9 * i + slow)), y = _center.y + size.height * (kAt[i][1] + kWay[i][1] * sin(t * kSpeed[i][1] + 2.7 * i - slow));
+        const CGFloat side = size.width * kSide[i], wide = 1 + 0.3 * sin(t * 0.33 + 1.3 * i), tall = 1.15 + 0.35 * sin(t * 0.27 + 2.2 * i + 1), swells = 1 + 0.07 * _loud;
+        const CGAffineTransform shape = CGAffineTransformScale(CGAffineTransformMakeRotation(0.6 * sin(t * 0.19 + i)), wide * swells, tall * swells);
+        // One after the other goes over into the next song's.
+        const float over = fmaxf(0, fminf(1.7f * _goes - 0.35f * (float)i, 1));
+        for (int s = 0; s < 2; s++) {
+            const float to = s == _front ? 1 - over : over;
+            _shows[s][i] += seconds > 0 ? (to - _shows[s][i]) * (1 - expf(-(float)seconds / 0.9f)) : _shows[s][i] == 0 && to == 1 ? 1 : 0;
+            UIImageView *patch = _patches[s][i];
+            const CGFloat alpha = _shows[s][i] < 0.004f || !_colors[s].count ? 0 : _shows[s][i] * (0.74 + 0.22 * _loud);
+            if (patch.alpha != alpha) patch.alpha = alpha;
+            if (alpha == 0) continue;
+            if (patch.bounds.size.width != side) patch.bounds = CGRectMake(0, 0, side, side);
+            patch.center = CGPointMake(x, y);
+            patch.transform = shape;
+        }
+        next += _shows[1 - _front][i] / kPatches;
+    }
+    UIColor *own = _colors[_front].firstObject, *other = _colors[1 - _front].firstObject;
+    if (own) self.backgroundColor = other && next > 0.01f ? between(full(own, 0.34, 0.97), full(other, 0.34, 0.97), next) : full(own, 0.34, 0.97);
+    [CATransaction commit];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    const CGSize size = self.bounds.size;
-    if (size.width < 1 || size.height < 1) return;
-    const CGFloat reach = MIN(size.height * 0.62, 620);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    const CGFloat blooms = MIN(size.width, size.height) * 1.25;
-    _bloom.bounds = CGRectMake(0, 0, blooms, blooms);
-    _bloom.position = _center;
-    for (int i = 0; i < 2; i++) {
-        _lights[i].frame = self.bounds;
-        _lights[i].startPoint = CGPointMake(_center.x / size.width, _center.y / size.height);
-        _lights[i].endPoint = CGPointMake((_center.x + reach) / size.width, (_center.y + reach) / size.height);
-    }
-    [CATransaction commit];
+    [self flow:0 loud:_loud two:NO];
 }
 
 @end
