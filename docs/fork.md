@@ -110,6 +110,14 @@ tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são
 
 ## A fazer
 
+- **Pedidos por voz do João de 27/12/2026, 00:39. Não mexer antes do aval dele:** ele usa o IPA de bd88cd7d no fim de semana e avisa. Disse que é o mais
+  estável até aqui e que as transições melhoraram muito (ouviu no carro): voltar para ele se o próximo piorar.
+  1. **Volume na virada do mashup:** em algumas músicas, quando a principal acaba e a do mashup entra de verdade, ela já entra com o volume estourando.
+     Tem que subir aos poucos, em degradê. Falta ele dizer em quais músicas.
+  2. **A bolinha da barra acompanha o tipo de mix na hora:** em "sem transição" ela some, e em "curta" aparece logo no lugar novo. Hoje ela fica onde estava
+     ou demora. Isso vale no lugar da regra do documento de que trocar o tipo só conta da próxima música em diante (`sg_howKept` em `SGSingMashup.m`).
+  3. **O que "curta" quer dizer:** a principal toca menos tempo e já vai para a próxima, usando a transição. Não é uma transição mais comprida, nem uma que
+     fica acontecendo até a música acabar. Na "equilibrada" a transição fica na metade ou perto do fim (`alone` e `shared` em `SGSingWindow.m`).
 - **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): o Neural Engine, os cortes na troca, o chimbal
   e o Modo stem inteiro. A virada foi testada num Mac com músicas inventadas (`harness/sing/stems/`), nunca com o Spotify de verdade.
   Olhar no log quanto o modelo de batida leva no iPhone ("beat: the model took").
