@@ -121,7 +121,7 @@ tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são
 
 ## A fazer
 
-- **Conferir com ele o IPA de 27/12/2026 (documento do Muse, tudo feito):** receita por stem, volume e voz em degradê, tipo valendo na hora, espectro em volta dos discos, uma bolinha virando quatro, pílula tocável, hora da tela bloqueada igual à da barra. Só testado num Mac, com músicas inventadas; a tela nunca foi vista num iPhone. Se piorar, a versão boa é a de `bd88cd7d`. Detalhes em `docs/proximas-atualizacoes.md`. No log: "of the next song the drums" (a receita), "with its voice heard coming", "what this song keeps is there to".
+- **Conferir com ele o IPA de 27/12/2026 (documento do Muse, tudo feito):** receita por stem, volume e voz em degradê, tipo valendo na hora, espectro em volta dos discos, uma bolinha virando quatro, pílula tocável, hora da tela bloqueada igual à da barra. O som só foi testado num Mac, com músicas inventadas, e a tela num simulador, nunca num iPhone. Se piorar, a versão boa é a de `bd88cd7d`. Detalhes em `docs/proximas-atualizacoes.md`. No log: "of the next song the drums" (a receita), "with its voice heard coming", "what this song keeps is there to".
 - **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): o Neural Engine, os cortes na troca, o chimbal
   e o Modo stem inteiro. A virada foi testada num Mac com músicas inventadas (`harness/sing/stems/`), nunca com o Spotify de verdade.
   Olhar no log quanto o modelo de batida leva no iPhone ("beat: the model took").
