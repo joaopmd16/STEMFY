@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 28e4ab4bc232359ce7a6fa5ccd1da3ab1c703586, persist-credentials: false, path: src}
+        with: {ref: 48e3fb2b1e1ca417ace364ccb64ab63d42e2e73c, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 28e4ab4bc232359ce7a6fa5ccd1da3ab1c703586, persist-credentials: false, path: src}
+        with: {ref: 48e3fb2b1e1ca417ace364ccb64ab63d42e2e73c, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -51,11 +51,9 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
-          ./stems hands hands.wav 2>&1 | sed "s/^/STEMS hands: /"; exit 0
-          (./stems slow slow.wav 2>&1 | sed "s/^/STEMS slow: /" > slow.txt) & (./stems loads loads.wav 2>&1 | sed "s/^/STEMS loads: /" > loads.txt) &
-          ./stems main.wav 2>&1 | sed "s/^/STEMS /"; wait
-          (./stems begins begins.wav 2>&1 | sed "s/^/STEMS begins: /" > begins.txt) & (./stems clean clean.wav 2>&1 | sed "s/^/STEMS clean: /" > clean.txt) & (./stems noclip noclip.wav 2>&1 | sed "s/^/STEMS noclip: /" > noclip.txt) &
-          ./stems held held.wav 2>&1 | sed "s/^/STEMS held: /" > held.txt; wait
-          cat slow.txt loads.txt noclip.txt held.txt begins.txt clean.txt
-
-
+          one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
+          (one slow) & (one loads) & one main; wait
+          (one begins) & (one clean) & one noclip; wait
+          (one held) & (one groove) & one texture; wait
+          (one hands) & (one loud) & one modes; wait
+          cat main.txt slow.txt loads.txt noclip.txt held.txt begins.txt clean.txt hands.txt groove.txt texture.txt loud.txt modes.txt
