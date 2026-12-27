@@ -3,7 +3,9 @@
 Leia antes de mexer. O dono é o João Pedro (`joaopmd16`). Responda em português do Brasil, direto e sem enrolação: ele
 testa tudo no próprio iPhone e manda prints. Ele não tem Mac: o PC é Windows 10.
 
-O repositório se chamava `vitrine-off`; ele pediu **Stemfy** em 27/12/2026. O nome antigo leva ao novo. Dentro do app o mod continua se chamando Vitrine.
+Ele pediu o nome **Stemfy** em 27/12/2026, no lugar de `vitrine-off`. O nome do repositório só ele troca, em Settings > General (a sessão do Claude não
+tem essa permissão); os links daqui usam `vitrine-off`, que o GitHub leva ao novo depois da troca. Dentro do app o mod continua se chamando Vitrine.
+O `README.md` é nosso, em português: num merge com o Vitrine, fica o nosso.
 
 ## O que é
 

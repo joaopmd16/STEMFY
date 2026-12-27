@@ -12,7 +12,7 @@ escrito como palpite.
 | | |
 |---|---|
 | Commit | `bd88cd7d` |
-| Build | <https://github.com/joaopmd16/stemfy/actions/runs/52023973676> (o IPA fica lá até 26/03/2027) |
+| Build | <https://github.com/joaopmd16/vitrine-off/actions/runs/52023973676> (o IPA fica lá até 26/03/2027) |
 | O que ele disse | É a mais estável até aqui, e as transições melhoraram muito. |
 
 O que já está bom e **não pode piorar**: a ordem das partes (bateria, baixo, melodia, voz), as transições em geral e a estabilidade.

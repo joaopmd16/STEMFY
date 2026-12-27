@@ -1,143 +1,206 @@
 <h1 align="center">Stemfy</h1>
 
-<p align="center">Spotify, in glass.</p>
+<p align="center">O Spotify do iPhone em vidro, com um modo stem que mistura uma música na outra.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white" alt="iOS">
+  <img src="https://img.shields.io/badge/iOS-26%2B-000000?style=for-the-badge&logo=ios&logoColor=white" alt="iOS 26 ou mais novo">
   <img src="https://img.shields.io/badge/Spotify-9.2.10-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.2.10">
-  <img src="https://img.shields.io/badge/9.1.90-supported-555555?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.1.90 supported">
-  <img src="https://img.shields.io/badge/9.2.0%20%7C%209.2.2%20%7C%209.2.4%20%7C%209.2.6-likely%20works-555555?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.2.0, 9.2.2, 9.2.4 and 9.2.6 likely work">
-  <img src="https://img.shields.io/badge/Objective--C-3A95E3?style=for-the-badge&logo=apple&logoColor=white" alt="Objective-C">
-  <img src="https://img.shields.io/badge/GitHub_Actions-2671E5?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions">
-  <img src="https://img.shields.io/badge/License-GPL_v3-blue?style=for-the-badge" alt="GPL-3.0">
+  <img src="https://img.shields.io/badge/Mac-n%C3%A3o_precisa-2671E5?style=for-the-badge&logo=githubactions&logoColor=white" alt="Não precisa de Mac">
+  <img src="https://img.shields.io/badge/Licen%C3%A7a-GPL_v3-blue?style=for-the-badge" alt="GPL-3.0">
 </p>
 
 <p align="center">
-  <a href="#build-it">Build it</a> ·
-  <a href="docs/tweaks.md">Hack on it</a>
+  <a href="#o-que-é">O que é</a> ·
+  <a href="#instalar-passo-a-passo">Instalar</a> ·
+  <a href="#usar-o-modo-stem">Usar o Modo stem</a> ·
+  <a href="#como-funciona-por-dentro">Por dentro</a> ·
+  <a href="#deu-errado">Deu errado?</a> ·
+  <a href="#créditos">Créditos</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/now-playing.webp" width="16%" alt="Full screen player with lyrics">
-  <img src="docs/screenshots/album.webp" width="16%" alt="Album">
+  <img src="docs/screenshots/now-playing.webp" width="16%" alt="Player em tela cheia com a letra">
+  <img src="docs/screenshots/album.webp" width="16%" alt="Álbum">
   <img src="docs/screenshots/playlist.webp" width="16%" alt="Playlist">
-  <img src="docs/screenshots/queue.webp" width="16%" alt="Queue">
-  <img src="docs/screenshots/live-activity.webp" width="16%" alt="Live Activity on the lock screen">
-  <img src="docs/screenshots/home.webp" width="16%" alt="Home">
+  <img src="docs/screenshots/queue.webp" width="16%" alt="Fila">
+  <img src="docs/screenshots/live-activity.webp" width="16%" alt="Live Activity na tela bloqueada">
+  <img src="docs/screenshots/home.webp" width="16%" alt="Início">
 </p>
 
-A no-jailbreak Theos tweak that rebuilds Spotify for iOS in Liquid Glass, injected into your own
-decrypted IPA and signed with your own certificate.
+## O que é
 
-Stemfy is a fork of [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine): its look, without the ad blocking and the Premium spoof, and with a stem
-mode of its own that mixes one song into the next. What follows is Vitrine's own guide, and inside the app the mod still goes by that name.
+O Stemfy é uma modificação do app do Spotify para iPhone, sem jailbreak. Ele nasceu do
+[Vitrine](https://github.com/My-Name-Is-Jeff/vitrine), que refaz o visual do Spotify em Liquid Glass, e acrescenta um **Modo stem**: o app
+separa cada música em voz, bateria, baixo e melodia, no próprio iPhone, e passa de uma música para a outra trocando essas partes no ritmo.
 
-Vitrine is a fork of [spoti.pw](https://github.com/skopevoj/spoti.pw) by Vojtěch Škopek, taken from
-0.21.1 (commit `c790445`, 2026-09-23), the last version released under GPL-3.0, and modified since.
+**O que tem aqui**
 
-Vitrine is made for Spotify **9.2.10** and also supports **9.1.90**. **9.2.0**, **9.2.2**, **9.2.4** and **9.2.6** likely work. 9.1.78 and 9.1.88 are
-not supported or tested. The mod has code for them, so injecting into them may work. Use 9.2.10 if you can, and
-9.1.90 if something on 9.2.10 does not work yet.
-The mod hooks Spotify's own classes, which change between releases, so any other version may build and then break.
+- **Modo stem:** transições automáticas entre as músicas da fila, mashup de duas músicas, volume de cada parte, crossfader, tom e velocidade.
+- **Karaokê na barra do player:** um slider que vai de só voz a só melodia.
+- **Card da letra:** segure uma linha da letra para montar um card, com foto ou Canvas em vídeo no fundo, e mandar para os Stories.
+- **Canvas em tela cheia:** um toque no meio do vídeo deixa só ele, com o nome da música e o artista.
+- **Tela limpa:** some com os botões do player, para tirar print.
+- **O visual do Vitrine:** player, letra, playlists, álbuns, artistas e Live Activity.
+
+**O que não tem:** nada de Premium liberado e nada de bloqueio de anúncios. O Stemfy muda o visual e a mistura; a sua conta continua como é.
+
+> Dentro do app, os ajustes ainda aparecem com o nome Vitrine, e o arquivo gerado se chama `vitrine-<versão>.ipa`.
+
+## Instalar, passo a passo
+
+Você gera o seu próprio app pelo GitHub e instala pelo computador. Não precisa de Mac.
+
+### O que você precisa
 
 | | |
 |---|---|
-| The redesign | **iOS 26+** |
-| Legacy look | iOS 16.1+ |
-| Live Activity | iOS 17+ |
+| iPhone | iOS 26 ou mais novo. O visual novo foi feito para ele, e o Modo stem precisa do iOS 18. |
+| IPA do Spotify | O arquivo do app, descriptografado, de preferência da versão **9.2.10**. Este projeto não fornece nem indica onde baixar. |
+| Conta no GitHub | Gratuita. |
+| Computador | Windows ou Mac, com o [Sideloadly](https://sideloadly.io). |
+| Apple ID | O gratuito serve, mas o app vence em 7 dias e precisa ser instalado de novo. |
 
-The redesign is `UIGlassEffect`, which only exists from iOS 26. Below that the Redesigned UI switch
-turns it on only after a warning that it is untested there, and a launch with it that hangs goes back
-to Spotify's own screens with everything else the mod adds on top. Both live in Settings → Vitrine settings.
+### 1. Faça a sua cópia do projeto
 
-## Build it
+1. Entre no GitHub e clique em **Fork**, no alto desta página.
+2. Na sua cópia, abra a aba **Actions** e confirme que quer ativar os workflows.
 
-No IPA is distributed. Bring a decrypted **Spotify 9.1.90**, **9.2.0**, **9.2.2**, **9.2.4**, **9.2.6** or **9.2.10** IPA; you get an unsigned
-`vitrine-<mod version>.ipa` to sign with SideStore, Feather or any certificate signer. Releases have no `.deb`:
-injected by hand, the tweak alone misses the app changes the redesign needs (its glass tab bar), the Live
-Activity, Music Haptics in the background and Connect's local discovery, so build the IPA instead.
+### 2. Deixe o IPA com um link direto
 
-### Build with GitHub Actions
+O link precisa baixar o arquivo na hora, sem página no meio. No Google Drive, compartilhe como "qualquer pessoa com o link", copie o código que
+fica entre `/d/` e `/view` e monte assim:
 
-Fork the repo, enable Actions, run **Build IPA from your own Spotify IPA**. It takes a direct link to
-your decrypted `.ipa` and hands the built IPA back as a workflow artifact. No Mac needed; the link is
-masked in the log and the result stays in your fork.
+```text
+https://drive.usercontent.google.com/download?id=CODIGO_DO_ARQUIVO&export=download&confirm=t
+```
 
-To build in [Pixie](docs/pixie.md), the download manager, tick **Build in Pixie** before you press
-**Run workflow**. The workflow runs on one of GitHub's macOS machines, so you still need no Mac.
-For [Clover](docs/clover.md), shader effects behind the player and the lyrics, tick **Build in Clover**.
-To have a shader pack in it from the start, also give the direct link to its ZIP
-([a pack in the IPA](docs/clover.md#a-pack-in-the-ipa)). Use your own pack or one you may use: anyone signed in to
-GitHub can download what a public fork built, and anyone with the link what went to filebin.net.
-For 32 more [app icons](docs/eevee-icons.md), EeveeSpotify's, tick **Add EeveeSpotify's app icons**.
-To open Spotify links from Safari in the app, tick **Open Spotify links from Safari in the app**
-([Safari links](docs/safari-links.md)); it takes one more App ID when you sign.
+### 3. Gere o app
 
-### Build on a Mac
+1. Na aba **Actions**, escolha **Build IPA from your own Spotify IPA**.
+2. Clique em **Run workflow**, cole o link em **Direct link to a decrypted Spotify IPA** e confirme.
+3. Espere de 10 a 20 minutos, até aparecer o sinal verde.
 
-Theos in `~/theos` and Xcode with an iPhoneOS 26+ SDK (`xcode-select` it). An SDK in `~/theos/sdks`
-alone builds too, but without the Live Activity. Then:
+O link fica escondido no log.
 
-    brew install make ldid xz zsign libimobiledevice
-    uv tool install "cyan @ git+https://github.com/asdfzxcvbn/pyzule-rw"
+### 4. Baixe
 
-Put the decrypted `.ipa` in `ipa/`, then:
+1. Abra a execução que terminou e desça até **Artifacts**.
+2. Clique em **vitrine.ipa**. O que baixa é um `.zip`.
+3. **Extraia o zip.** O arquivo que interessa é o `.ipa` que está dentro.
 
-    make release    # out/vitrine-<version>.ipa, ready to sign
-    make install    # the same, signed with your certificate and installed over USB or Wi-Fi
+> Em um repositório público, qualquer pessoa logada no GitHub consegue baixar o que você gerou. Depois de baixar, apague o artifact.
 
-Add `PIXIE=1` to either one to build in Pixie: `make release PIXIE=1`. Add `CLOVER=1` to build in Clover, which also
-needs [Rust](https://rustup.rs) and `rustup target add aarch64-apple-ios`; `CLOVER=1 SHADERS=pack.zip` also builds a
-shader pack of yours in. Add `EEVEE_ICONS=1` for EeveeSpotify's app icons and
-`SAFARI_LINKS=1` for [Safari links](docs/safari-links.md). All four work together.
+### 5. Instale no iPhone
 
-`scripts/pipeline.sh <ipa> --no-flex --keep-watch` keeps Spotify's Apple Watch app (**untested**). Only its
-arm64 build survives decryption on an iPhone, so it can run only on an Apple Watch Series 9, Ultra 2 or newer, and
-it needs a signer that renames the Watch app to your App ID and signs it with a profile of its own that includes the
-Watch. `make install` does not do that yet.
+1. Ligue o iPhone no computador pelo cabo e toque em **Confiar**.
+2. Abra o Sideloadly e arraste o `.ipa` para dentro dele.
+3. Escreva o seu Apple ID e clique em **Start**.
+4. No iPhone, ligue o **Modo de Desenvolvedor** em Ajustes → Privacidade e Segurança. A opção só aparece depois da instalação.
+5. Em Ajustes → Geral → VPN e Gerenciamento de Dispositivo, toque no seu Apple ID e em **Confiar**.
 
-`make install` reads `SIGN_P12`, `SIGN_PROFILE` and `SIGN_P12_PASSWORD` from `.signing.env`; copy
-`.signing.env.example` and fill it in.
+### 6. Ligue o visual e o Modo stem
 
-The first build spends a minute reading Spotify's flags out of your IPA. `make flags` regenerates it.
+1. Abra o app e entre na sua conta.
+2. Nos ajustes do Spotify, abra **Ajustes do Vitrine**, ligue **Interface redesenhada** e reinicie o app.
+3. Toque uma música, abra o player, toque em **⋯** e ligue **Modo stem**.
+4. Na primeira vez, o app baixa os modelos que separam a música, uns 230 MB. Use o Wi-Fi.
 
-### Install from Linux or Windows with xtool (**untested**)
+### Atualizar
 
-The build needs Xcode, so it can't run on Linux or Windows. Build the IPA with GitHub Actions instead (see
-**Build with GitHub Actions**), download the workflow artifact and unzip it to get `vitrine-<version>.ipa`. Then
-sign and install it with [xtool](https://xtool.sh), which runs on Linux and on Windows through WSL.
+Clique em **Sync fork** na sua cópia, gere de novo e instale por cima, com o **mesmo Apple ID**. Os seus ajustes ficam.
 
-Set up xtool by its [Linux guide](https://github.com/xtool-org/xtool/blob/main/Documentation/xtool.docc/Installation-Linux.md):
-Swift, `usbmuxd` and the xtool AppImage. Then run `xtool auth` to log in with your Apple ID. Skip the guide's
-`Xcode.xip` step: it is only for building apps. On WSL, pass the iPhone's USB through with
-[usbipd-win](https://github.com/dorssel/usbipd-win). Plug in the iPhone, trust the computer, then run:
+## Usar o Modo stem
 
-    xtool install vitrine-<version>.ipa
+Com o Modo stem ligado, toque no botão dos dois círculos, no alto do player. O player vira um disco, e a barra mostra o trecho da música que vai tocar,
+com a capa da próxima no ponto em que ela entra. A primeira transição leva cerca de 1 minuto para ficar pronta.
 
-Before the first launch, turn on Developer Mode (Settings → Privacy & Security; the switch appears after the
-install) and trust your Apple ID under Settings → General → VPN & Device Management. With a free Apple ID the app
-expires after 7 days; run `xtool install` again. A free Apple ID also allows only one App Group, so xtool may refuse
-the IPA, or the Live Activity and widgets may stop updating. A paid Apple Developer Program account avoids both
-limits. Tell us how it went in [the issues](https://github.com/My-Name-Is-Jeff/vitrine/issues).
+| Faça isto | Acontece isto |
+|---|---|
+| Nada | A próxima da fila entra sozinha, misturada, no ponto marcado na barra |
+| Toque em passar | Vai direto para a próxima |
+| Segure passar | Força a transição agora |
+| Toque no botão do disco | Mashup: a voz desta música com a base de outra da fila. Outro toque desfaz |
+| Passe o dedo no disco, no mashup | Troca a outra música |
+| Arraste o botão do meio de um disco para o outro | Crossfader entre as duas |
+| Abra as 4 partes e toque numa bolinha | Liga ou desliga voz, bateria, baixo ou melodia |
+| Segure uma ou mais bolinhas | Só elas tocam, até você soltar |
+| Segure uma bolinha e arraste para cima ou para baixo | Muda o volume dela |
+| Toque no botão dos controles | Abre as **Opções de mixagem** |
 
-### Signing
+**Nas Opções de mixagem**
 
-Sign with a bundle id matching your certificate's App ID. If it doesn't match, the app still works
-but tapping the player on the lock screen won't open it — and it tells you on first launch which id
-to use. In Feather, copy the App ID into **Identifier** and leave **PPQ protection** off; AltStore,
-SideStore and Sideloadly get this right on their own.
+- **Duração:** Curto, Equilibrada, Música inteira ou Desativado. A troca vale a partir da próxima música.
+- **A próxima começa:** no drop ou do início.
+- **Próxima sugerida:** as músicas da fila, da que mais combina para a que menos combina, por BPM e tom.
+- **Ajustar a outra música:** como o tom dela se encaixa no desta. Camelot é o padrão.
+- **Velocidade:** de 0,8x a 1,2x, sem mudar o tom.
+- **Encaixar na batida:** o que você liga, desliga ou segura espera a batida.
+- **Mashup:** de qual música vem cada parte, e com que rapidez uma toma o lugar da outra.
 
-The app keeps Spotify's bundle id, so it installs over the real Spotify.
+## Como funciona por dentro
 
-## Credits
+```mermaid
+flowchart LR
+    A[Música que toca] --> B[Separação no iPhone]
+    C[Trecho de 30 s da próxima] --> B
+    B --> D[Voz, bateria, baixo e melodia]
+    D --> E[BPM, compasso e tom]
+    E --> F[Transição montada antes da hora]
+    F --> G[A próxima entra no drop]
+```
 
-[cyan](https://github.com/asdfzxcvbn/pyzule-rw) injects, [Theos](https://theos.dev) builds, and
-[FLEX](https://github.com/FLEXTool/FLEX), as hopeless's AutoFLEX build in `vendor/`, is the inspector
-the view trees are read through. The ad blocking, the Premium state, and SponsorBlock are ported from
-[EeveeSpotify Reincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated). Pixie, the download manager, is
-[Glongq](https://github.com/Glongq)'s [Vitrine-Pixie](https://github.com/Glongq/Vitrine-Pixie). Clover, the shader effects,
-is [SpyGdev](https://github.com/SpyGdev)'s [Clover](https://github.com/SpyGdev/Clover).
-The AMLL lyrics source reads [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) (CC0), lyrics its
-contributors timed word by word.
+1. **Separação.** Modelos em Core ML separam a música no iPhone, no Neural Engine quando ele dá conta. Nada do som sai do aparelho.
+2. **Batida e tom.** Um modelo aberto, o Beat This!, acha o compasso. O tom sai das notas da própria música.
+3. **Duração.** A transição é contada em compassos: mais curta quando o BPM e o tom das duas combinam, mais longa quando não.
+4. **Troca das partes.** Sempre na mesma ordem, e nunca duas partes iguais juntas:
 
-GPL-3.0. Not affiliated with Spotify.
+```text
+              começo da transição                         fim da barra
+Bateria       ■ entra dos agudos para o bumbo
+Baixo                     ■ troca de uma vez, no compasso
+Melodia                               ■ uma abafa, a outra abre
+Voz                                               ■ sai por último
+                                                          ▲ o beat da próxima cai aqui
+```
+
+**O limite:** o Spotify entrega o som de uma música por vez. Até ele entregar a próxima, o app só tem um trecho de 30 segundos dela. Por isso, em
+transições longas, esse trecho se repete.
+
+### Quer mexer no código?
+
+É um tweak em Theos, escrito em Objective-C e Logos.
+
+- [`docs/tweaks.md`](docs/tweaks.md): o guia completo do código (em inglês).
+- [`AGENTS.md`](AGENTS.md): as regras do projeto e o que confere cada uma (em inglês).
+- [`docs/fork.md`](docs/fork.md): tudo o que é do Stemfy, e onde está.
+- [`docs/proximas-atualizacoes.md`](docs/proximas-atualizacoes.md): o que vem por aí.
+- `make check` roda as conferências em qualquer computador. `make release` gera o IPA em um Mac com Theos e Xcode; o passo a passo está no
+  [README do Vitrine](https://github.com/My-Name-Is-Jeff/vitrine#build-on-a-mac).
+
+## Deu errado?
+
+| O que aparece | O que fazer |
+|---|---|
+| O build falha com **Not an IPA** | O link abre uma página em vez do arquivo. Monte o link direto, como no passo 2. |
+| O build falha com **The job was not acquired by Runner** | Faltou Mac livre no GitHub. Rode de novo. |
+| O Sideloadly mostra **no_app_root** | Você colocou o zip. Extraia e use o `.ipa` de dentro. |
+| O app parou de abrir depois de uns dias | O Apple ID gratuito vence em 7 dias. Instale por cima, com o mesmo Apple ID. |
+| O Modo stem não aparece no ⋯ | Ele precisa do iOS 18 ou mais novo e da **Interface redesenhada** ligada. |
+| A transição não começou | Veja o aviso embaixo do nome do artista: ele diz o que falta, como modelo baixando ou iPhone quente. |
+
+O Spotify muda por dentro a cada versão. A usada aqui é a **9.2.10**; outras podem gerar o app e falhar em alguma parte.
+
+## Créditos
+
+- [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine), de onde o Stemfy saiu: o visual e a maior parte do código.
+- [spoti.pw](https://github.com/skopevoj/spoti.pw), de Vojtěch Škopek, de onde o Vitrine saiu (0.21.1, commit `c790445`, de 23/09/2026, a última
+  versão em GPL-3.0). Os dois foram modificados desde então.
+- [Beat This!](https://github.com/CPJKU/beat_this) (MIT), o modelo que acha a batida.
+- Passable (MIT), de Nikolaus Marek, a base do jeito de esticar o som sem mudar o tom.
+- [cyan](https://github.com/asdfzxcvbn/pyzule-rw), [Theos](https://theos.dev) e [FLEX](https://github.com/FLEXTool/FLEX), as ferramentas do build e
+  de inspeção.
+- [EeveeSpotify Reincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated), [Clover](https://github.com/SpyGdev/Clover), de SpyGdev, e
+  [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) (CC0), usados pelo Vitrine.
+
+Licença [GPL-3.0](LICENSE). O modo stem se inspira no jeito de misturar do STEM.FM, sem usar código, ícones ou modelos dele. Projeto sem ligação
+com o Spotify, com a Apple ou com o STEM.FM.
