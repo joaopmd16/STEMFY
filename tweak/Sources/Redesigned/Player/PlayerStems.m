@@ -958,7 +958,7 @@ static float seenLoud(float level) { return fminf(1, powf(fmaxf(0, level) / 0.2f
     if (_open || _splits) {
         for (NSInteger i = 0; i < kSGSingMixParts; i++) {
             const float level = told ? MAX(song[i], other[i]) : most * 0.1f;
-            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:heard strength:strength * (0.15f + 0.95f * seenLoud(level)) seconds:seconds];
+            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:heard strength:strength * (0.2f + 1.1f * seenLoud(level)) seconds:seconds];
         }
     }
     float loud = 0;
