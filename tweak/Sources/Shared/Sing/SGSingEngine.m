@@ -441,10 +441,11 @@ static inline float curve(float a, float b, float c, float d, float t) {
     return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 
-// Two songs together go past full scale: rounded off above 0.8 rather than cut, which is heard as a crackle.
+// Two songs together go past full scale now and then: what does is turned down after this (SGSingGlide.m), and only what is far over it is
+// rounded off here, for that not to have to go down by much.
 static inline float rounded(float x) {
     float size = fabsf(x);
-    return size <= 0.8f ? x : copysignf(0.8f + 0.2f * tanhf((size - 0.8f) * 5), x);
+    return size <= 0.95f ? x : copysignf(0.95f + 0.3f * tanhf((size - 0.95f) / 0.3f), x);
 }
 
 // Two songs together are turned down a little, within a second, and up again as one is left; what is still too loud is rounded.

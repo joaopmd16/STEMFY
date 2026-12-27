@@ -5,6 +5,7 @@
 static const double kPre = 0.05;            // seconds made ahead of the first beat, and of each place where one sound goes over into another
 static const double kEarly = 0.022;         // and what comes in on a beat is there this much before it
 static const double kGlides = 7;            // seconds the tempo takes from the one song's to the other's, at the most
+static const double kHands = 0.07;          // seconds two basses are heard together as the one hands over to the other
 static const int kAfter = 16;               // beats of the next song's own tempo, and as many again for as long as it is late
 
 static double ownPeriod(const SGSingBedPlan *plan) {
@@ -62,6 +63,102 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share) {
     plan->glide = MAX(0, plan->join - glides);
 }
 
+void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows) {
+    memset(lows, 0, sizeof *lows);
+    if (own < 1) return;
+    lows->bars = MAX(0, MIN(kSGSingLowBars, (int)floor(((double)clip->frames - first) / (4 * own))));
+    const float by = (float)(1 - exp(-2 * M_PI * 150 / kSGSingRate));
+    float a = 0, b = 0, bars[kSGSingLowBars] = {0};
+    for (int k = 0; k < 16 * lows->bars; k++) {
+        const uint64_t from = (uint64_t)(first + k * own / 4), to = MIN(clip->frames, (uint64_t)(first + (k + 1) * own / 4));
+        double sum = 0;
+        for (uint64_t i = from; i < to; i++) {
+            a += ((clip->parts[kSGSingMashDrums][0][i] + clip->parts[kSGSingMashBass][0][i]) * (1.0f / kSGSingLoopScale) - a) * by, b += (a - b) * by;
+            sum += b * b;
+        }
+        lows->cells[k] = to > from ? (float)sqrt(sum / (double)(to - from)) : 0;
+        bars[k / 16] += lows->cells[k] * lows->cells[k] / 16;
+    }
+    // The loudest quarter of them.
+    const int most = MAX(1, lows->bars / 4);
+    double strong = 0;
+    for (int n = 0; n < most && lows->bars; n++) {
+        int best = 0;
+        for (int k = 1; k < lows->bars; k++) if (bars[k] > bars[best]) best = k;
+        strong += bars[best] / most, bars[best] = -1;
+    }
+    lows->strong = (float)sqrt(fmax(strong, 0));
+}
+
+static float barOf(const float cells[16]) {
+    float sum = 0;
+    for (int k = 0; k < 16; k++) sum += cells[k] * cells[k];
+    return sqrtf(sum / 16);
+}
+
+float SGSingLowsWorst(const SGSingLows *lows, int bar, int count, int *gap) {
+    float worst = INFINITY;
+    int run = 0, longest = 0;
+    if (bar < 0 || count < 1 || bar + count > lows->bars || lows->strong < 1e-4f) return *gap = 16 * MAX(count, 1), 0;
+    for (int k = 0; k < count; k++) worst = fminf(worst, barOf(lows->cells + 16 * (bar + k)));
+    for (int k = 0; k < 32 * count; k++) {
+        run = lows->cells[16 * bar + k % (16 * count)] < 0.15f * lows->strong ? run + 1 : 0;
+        longest = MAX(longest, run);
+    }
+    *gap = MIN(longest, 16 * count);
+    return worst / lows->strong;
+}
+
+// The bar of the clip that goes on from where the tempo goes.
+static int follows(const SGSingBedPlan *plan, int all, int after) {
+    return MAX(0, MIN(plan->bar + (plan->phase + plan->glide) / 4 % MAX(plan->bars, 1), all - (plan->join - plan->glide + after) / 4));
+}
+
+bool SGSingBedHolds(SGSingBedPlan *plan, const SGSingLows *lows) {
+    enum { kMost = 64 };
+    const int bars = MIN(plan->join / 4, kMost), glide = plan->glide / 4, after = MAX(4, MIN(kAfter, 4 * lows->bars - (plan->join - plan->glide)) / 4 * 4), from = follows(plan, lows->bars, after);
+    plan->hands = 0;
+    if (plan->on || !plan->turns[kSGSingMashBass] || plan->does[kSGSingMashBass] != kSGSingSwaps) return true;
+    static const float kNone[16] = {0};
+    const float *cells[kMost];
+    for (int k = 0; k < bars; k++) {
+        const int bar = k < glide ? plan->bar + k % MAX(plan->bars, 1) : from + k - glide;
+        cells[k] = bar < lows->bars ? lows->cells + 16 * bar : kNone;
+    }
+    // As loud as nearly a third of what this song has of it, and as four tenths of what the next one has where it has the most.
+    const float least = fmaxf(0.4f * lows->strong, 0.3f * plan->low / fmaxf(plan->gain, 0.1f)), quiet = 0.15f * lows->strong;
+    int turn = -1;
+    for (int k = bars - 1, run = 0; k >= plan->turns[kSGSingMashBass] / 4 && lows->strong > 1e-4f; k--) {
+        bool whole = barOf(cells[k]) >= least;
+        for (int i = 15; i >= 0 && whole; i--) run = cells[k][i] < quiet ? run + 1 : 0, whole = run <= 10;
+        if (!whole) break;
+        turn = k;
+    }
+    const bool follow = plan->does[kSGSingMashRest] == kSGSingSwaps || plan->does[kSGSingMashRest] == kSGSingLayers;
+    if (turn >= 0) {
+        // Where it is struck: the first sixteenth of that bar that is well over the one before it, or there from the bar's beginning on.
+        int struck = 0;
+        while (struck < 15 && (cells[turn][struck] < 0.5f * least || (struck && cells[turn][struck] < 1.3f * cells[turn][struck - 1]))) struck++;
+        if (cells[turn][struck] < 0.5f * least) for (struck = 0; struck < 15 && cells[turn][struck] < 0.5f * least;) struck++;
+        const int beat = 4 * turn + struck / 4, melody = MAX(plan->turns[kSGSingMashRest], 4 * turn + 4);
+        int fades = plan->fades[kSGSingMashRest];
+        while (fades > 4 && melody + fades > plan->glide) fades -= 4;
+        // No sooner is this song's bass gone than its melody, which is gone as the tempo goes.
+        if (beat + 1 <= plan->glide && (!follow || melody + fades <= plan->glide)) {
+            plan->turns[kSGSingMashBass] = beat;
+            if (follow) plan->turns[kSGSingMashRest] = melody, plan->fades[kSGSingMashRest] = fades;
+            plan->hands = (float)(struck % 4) / 4 + (float)(kHands * plan->rate / plan->period);
+            // With little of a low end in the last beats there is none to be taken down.
+            double last = 0;
+            for (int i = 8; i < 16; i++) last += cells[bars - 1][i] * cells[bars - 1][i] / 8;
+            if (sqrt(last) < 0.6 * lows->strong) plan->breaks = 0;
+            return true;
+        }
+    }
+    plan->does[kSGSingMashBass] = kSGSingKeeps;
+    return false;
+}
+
 void SGSingBedBreathes(SGSingBedBreath *breath, const SGSingBedPlan *plan, int part, double entry) {
     memset(breath, 0, sizeof *breath);
     const double early = kEarly * plan->rate;
@@ -96,7 +193,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     const double turns = pre + plan.glide * plan.period, joins = pre + SGSingBedPlace(&plan, plan.join), lasts = joins - turns;
     const uint64_t frames = (uint64_t)llround(joins + after * to);
     // The bars of the clip from there on: the ones that follow in the loop, unless the clip is over too soon.
-    const int follows = plan.bar + (plan.phase + plan.glide) / 4 % MAX(plan.bars, 1), from = MAX(0, MIN(follows, all - (glides + after) / 4));
+    const int from = follows(&plan, all, after);
     const double start = plan.first + 4 * from * plan.own, own = plan.own, period = plan.period / ratio, glide = lasts / ratio;
     const int64_t lead = llround(kPre * kSGSingRate);
     const uint64_t count = (uint64_t)llround((double)(frames - (uint64_t)llround(turns)) / ratio) + (uint64_t)lead + 2, bends = plan.slides ? count : MIN(count, (uint64_t)(lead + llround(glide) + lead));
@@ -245,6 +342,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
         const bool drums = p == kSGSingMashDrums;
         bed->closes[p] = plan.turns[p], bed->closed[p] = plan.turns[p] + plan.fades[p];
         bed->turns[p] = drums ? bed->closed[p] : plan.turns[p];
+        if (p == kSGSingMashBass && plan.turns[p]) bed->turns[p] += plan.hands;
         if (SGSingBedStays(plan.does[p])) bed->turns[p] = bed->closes[p] = bed->closed[p] = plan.join;
     }
     return true;

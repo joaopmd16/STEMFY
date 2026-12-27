@@ -4,6 +4,7 @@
 // or it did not get there.
 //     harness/stem-deck/build.sh; harness/stem-deck/shots.sh <udid> <folder>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Player/Player.h"
@@ -113,9 +114,12 @@ BOOL SGSingMashupHeard(float song[4], float other[4]) {
     for (int p = 0; p < 4; p++) song[p] = (float)(0.09 + 0.07 * sin(now() * (3 + p))), other[p] = sg.phase == SGSingStemAlone ? 0 : 0.08f;
     return YES;
 }
+static BOOL sg_silent, sg_hot;
 uint64_t SGRSpectrumRead(float levels[SGRSpectrumBands]) {
     for (int i = 0; i < SGRSpectrumBands; i++) levels[i] = (float)(-22 - i * 1.1 + 13 * sin(now() * 7 + i * 1.7) * sin(now() * 2.3 + i));
-    return 1;
+    // With no sound the count of analyses stands still, as on a phone whose output is not read.
+    static uint64_t count;
+    return sg_silent ? count : ++count;
 }
 BOOL SGSingMashupFailed(void) { return NO; }
 BOOL SGSingMashupHasPart(SGSingMixPart part) { return YES; }
@@ -207,6 +211,9 @@ void SGUndressPageBar(UIViewController *page) {}
 - (void)picked;
 @end
 
+// A phone that is hot: at Serious, as with the models at work.
+static NSProcessInfoThermalState heat(id self, SEL _cmd) { return sg_hot ? NSProcessInfoThermalStateSerious : NSProcessInfoThermalStateNominal; }
+
 @interface HarnessDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
@@ -249,6 +256,7 @@ static id deck(void) {
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     _began = sg_since = now();
+    method_setImplementation(class_getInstanceMethod(object_getClass(NSProcessInfo.processInfo), @selector(thermalState)), (IMP)heat);
     NSMutableArray *tracks = [NSMutableArray array];
     NSArray *names = @[@"Uma música de nome comprido demais para caber ao lado do disco", @"A próxima, também de nome comprido", @"Terceira", @"Quarta"], *by = @[@"Artista Um, Artista Dois, Artista Três", @"Outra Artista", @"Trio", @"Banda"];
     for (NSUInteger i = 0; i < 4; i++) {
@@ -270,7 +278,14 @@ static id deck(void) {
         [sg_host addSubview:stems];
         SGRGlassCapsuleInside(stems, "stems", stems.bounds.size, NO);
     }];
-    [self at:2.6 shoot:@"alone"];
+    [self at:1.1 shoot:@"alone"];
+    // Hot, the ring moves on: two pictures of it are to differ. And without a sound there is none.
+    [self at:1.2 do:^{ sg_hot = YES; }];
+    [self at:1.7 shoot:@"hot-1"];
+    [self at:1.95 shoot:@"hot-2"];
+    [self at:2 do:^{ sg_silent = YES; }];
+    [self at:2.9 shoot:@"silent"];
+    [self at:2.95 do:^{ sg_hot = sg_silent = NO; }];
     // The disc into four, and back.
     [self at:3 do:^{ [deck() toggleParts]; }];
     [self through:3.03 to:3.9 shoot:@"split"];

@@ -61,11 +61,12 @@ UIImage *SGRMashupSign(void);                  // the two circles that cross, a 
 // it is drawn: up at once, down slowly.
 - (float)showBands:(const float *)bands loud:(float)loud strength:(float)strength seconds:(double)seconds;
 @end
-float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them
+float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them, -1 where no sound comes to be read
 // Behind the discs: the song's color as a light from where its disc is, and the next song's over it as that takes over. `share`, this one's.
 @interface SGRStemField : UIView
 - (void)showColor:(UIColor *)color next:(UIColor *)next share:(double)share;
 - (void)lightFrom:(CGPoint)center;
+- (void)soundLoud:(float)loud two:(BOOL)two seconds:(double)seconds;   // 0 to 1, for each frame drawn
 @end
 // The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
 // put away while the lyrics are open; and looked at again.

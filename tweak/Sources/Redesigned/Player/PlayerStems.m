@@ -634,6 +634,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     CADisplayLink *_beats;              // draws the rings while the song plays
     BOOL _hears;                        // the sound is asked for (SGRPlayerSoundWanted)
     CFTimeInterval _beatAt;
+    float _rate;                        // times a second they are drawn
     NSArray<UILabel *> *_captions;      // under the glyphs
     UIView *_slot, *_dots;              // the fader's way between two discs
     BOOL _fading;
@@ -912,9 +913,17 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 
 // The rings, drawn from the sound while there is any.
 - (void)beatOn:(BOOL)on {
-    // Nor on a hot phone or a saving one, whose power the models need.
+    // On a hot phone or a saving one, whose power the models need, they are drawn less often, but still from the sound: at Serious, which the
+    // models alone bring with a charger or a recording, they once stood still for whole songs.
     NSProcessInfo *phone = NSProcessInfo.processInfo;
-    on = on && self.window && !SGRReduceMotion() && !phone.lowPowerModeEnabled && phone.thermalState < NSProcessInfoThermalStateSerious && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+    const NSProcessInfoThermalState heat = phone.thermalState;
+    const float rate = heat >= NSProcessInfoThermalStateCritical ? 15 : heat >= NSProcessInfoThermalStateSerious || phone.lowPowerModeEnabled ? 30 : 60;
+    if (rate != _rate) {
+        _rate = rate;
+        if (_beats) _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 30), 120, rate);
+        SGLog(@"stems: the rings are drawn %.0f times a second (thermal state %ld, low power %d)", rate, (long)heat, phone.lowPowerModeEnabled);
+    }
+    on = on && self.window && !SGRReduceMotion() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
     if (on != _hears) SGRPlayerSoundWanted(_hears = on);
     if (on == (_beats != nil)) return;
     if (!on) {
@@ -923,11 +932,12 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
         _beats = nil;
         for (int i = 0; i < 2; i++) [_rings[i] showBands:NULL loud:0 strength:1 seconds:9];
         for (SGRStemPart *part in _parts) [part soundLoud:0 bands:NULL strength:1 seconds:9];
+        [self.field soundLoud:0 two:NO seconds:9];
         return;
     }
     // repeats: the rings follow the sound, which changes with every frame; ends when the song is paused, or the deck leaves its window
     _beats = [CADisplayLink displayLinkWithTarget:self selector:@selector(beat:)];
-    _beats.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 60);
+    _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 30), 120, rate);
     [_beats addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
@@ -936,26 +946,31 @@ static float seenLoud(float level) { return fminf(1, powf(fmaxf(0, level) / 0.2f
 
 - (void)beat:(CADisplayLink *)link {
     const double seconds = MIN(0.1, MAX(0.004, link.targetTimestamp - _beatAt));
-    if (seconds < 0.012) return;   // no more than some 60 a second, whatever else the screen does
+    if (seconds < 0.72 / _rate) return;   // no more often than that, whatever else the screen does
     _beatAt = link.targetTimestamp;
     float bands[SGRSpectrumBands], song[kSGSingMixParts] = {0}, other[kSGSingMixParts] = {0};
-    const float most = SGRStemBands(bands);
+    // Without the sound the rings go, and only how loud each part is moves the discs.
+    const float all = SGRStemBands(bands), most = fmaxf(0, all);
+    const float *const heard = all < 0 ? NULL : bands;
     const BOOL told = SGSingMashupHeard(song, other);
     // Two songs together have more of it.
     const float strength = _two ? 1.3f : 1;
     if (_open || _splits) {
         for (NSInteger i = 0; i < kSGSingMixParts; i++) {
             const float level = told ? MAX(song[i], other[i]) : most * 0.1f;
-            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:bands strength:strength * (0.35f + 0.65f * seenLoud(level)) seconds:seconds];
+            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:heard strength:strength * (0.15f + 0.95f * seenLoud(level)) seconds:seconds];
         }
     }
+    float loud = 0;
+    for (NSInteger i = 0; told && i < kSGSingMixParts; i++) loud = fmaxf(loud, MAX(song[i], other[i]));
+    [self.field soundLoud:told ? 0.55f * seenLoud(loud) + 0.45f * most : most two:_two seconds:seconds];
     if (_open) return;
     const float share = _two ? (float)SGSingMashupShare() : 1;
     for (int i = 0; i < 2; i++) {
         const BOOL first = i == _main;
         if (!first && !_two) continue;
         const float has = !_two ? 1 : 0.45f + 0.55f * (first ? share : 1 - share);
-        [_rings[i] showBands:bands loud:most * has strength:strength * has seconds:seconds];
+        [_rings[i] showBands:heard loud:most * has strength:strength * has seconds:seconds];
     }
 }
 
