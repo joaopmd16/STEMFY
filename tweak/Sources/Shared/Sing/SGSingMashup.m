@@ -211,7 +211,7 @@ static double sg_stays;                                 // seconds this song's s
 static BOOL sg_staysOn;                                 // and with no stretch to be longer, to its end
 // The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
 // over is made.
-static struct { BOOL known, song, clip, outline; NSInteger how; int looks; SGSingWindow window; } sg_window;
+static struct { BOOL known, song, clip, outline; NSInteger how; int looks; double period; SGSingWindow window; } sg_window;
 static NSString *sg_windowFor;
 static double sg_startAt, sg_leads;                     // and how much sooner than there, a bar for its voice, 0 for none
 static CFAbsoluteTime sg_soughtAt;
@@ -741,12 +741,26 @@ static SGSingWindow windowNow(NSInteger how) {
     const BOOL clip = clipOf(next).heard, outline = sg_outlines[sg_uri ?: @""] != nil, another = next != sg_windowFor && ![next isEqualToString:sg_windowFor];
     const BOOL same = sg_window.known && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
     const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
+    if (made && !same && !sg_auto && sg_now == SGSingStemAlone && sg_song.known && sg_window.period > 0) {
+        // Told to go at half the beats, or twice, or in threes, since it was made: as long as it was in seconds, not in bars.
+        const double times = sg_window.period / sg_song.period;
+        if (times > 1.2 || times < 0.83) {
+            SGSingWindow *window = &sg_window.window;
+            window->shared = MAX(2, (int)lround(window->shared * times)), window->alone = MAX(2, (int)lround(window->alone * times)), window->phrase = MAX(2, (int)lround(window->phrase * times));
+            // In whole pairs of bars: a way over has quarters.
+            window->shared = MAX(4, (window->shared + 1) / 2 * 2);
+            SGLog(@"stems: the beat is told %.2f times as fast now, so the two share %d bars", times, window->shared);
+            sg_bed = nil;
+        }
+        sg_window.period = sg_song.period;
+    }
     if (same || made) return sg_window.window;
     const SGSingPair pair = pairNow();
     const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay + (stretched(how) && setting(SGKeyStemStart) == 0 ? fmin(240 / (pair.bpm > 0 ? pair.bpm : 120), kMostLead) : 0));
     const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
     sg_window.known = YES, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
     sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
+    sg_window.period = sg_song.known ? sg_song.period : 0;
     sg_windowFor = next;
     if (news) {
         sg_shown.known = NO;
@@ -1586,7 +1600,7 @@ static void makeBed(int bars, int phase, BOOL soon) {
     const NSInteger speed = setting(SGKeyStemFade);
     planParts(&plan, clip);
     SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0], kShare[speed < 0 || speed > 4 ? 0 : speed]);
-    if (clip.apart && sg_apart && !plan.on) {
+    if (clip.apart && sg_apart && !plan.on && plan.does[kSGSingMashBass] == kSGSingSwaps) {
         SGSingLows lows;
         SGSingLowsOf(clip, plan.first, plan.own, &lows);
         int gap;
@@ -1603,7 +1617,7 @@ static void makeBed(int bars, int phase, BOOL soon) {
         BOOL made = SGSingBedMake(clip, &from->base, &plan, &bed->base, &bed->spare);
         dispatch_async(sg_queue, ^{
             sg_bedMaking = NO;
-            if (!sg_engine || from != sg_underLoop) return;
+            if (!sg_engine || from != sg_underLoop || (sg_song.known && fabs(plan.period / sg_song.period - 1) > 0.006)) return;
             if (!made) {
                 SGLog(@"stems: no memory for the way to the next song");
                 clip.failed = YES, clip.heard = NO;
@@ -1798,6 +1812,11 @@ static void under(SGSingEnginePlace at) {
         if (sg_now == SGSingStemOver) countTurns(((double)at.played - sg_fromRest) / sg_song.period);
         makeRide(at);
         return;
+    }
+    // Made for another tempo than the song is told to have by now, its parts would come in on no beat of it.
+    if (sg_bed && fabs(sg_bedPlan.period / sg_song.period - 1) > 0.006) {
+        SGLog(@"stems: the way to the next song was made for %.1f beats a minute, not %.1f, and is made again", 60 * sg_rate / sg_bedPlan.period, 60 * sg_rate / sg_song.period);
+        sg_bed = nil;
     }
     NSString *uri = sg_under ?: sg_now == SGSingStemOver ? nil : sg_likeliest;
     SGSingClip *clip = clipOf(uri);

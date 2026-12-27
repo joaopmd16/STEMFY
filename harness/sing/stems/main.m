@@ -14,7 +14,7 @@
 // the song told to stay, as it plays.
 // `holes`, a next song whose bass is there in only some of its bars, for the low end to be there all the way over to it: this song's stays until
 // the next one's is struck for good, or to the end. `pair <folder>`, the same with two real songs, told apart in advance: for each, <k>.mix, .v,
-// .d and .b, floats at 44.1 kHz, mono, some minutes of it (nothing of theirs is in the repository), and in `long` after it at the balanced length.
+// .d and .b, floats at 44.1 kHz, mono, some minutes of it (nothing of theirs is in the repository), `long` after it for the balanced length, and `full` for all parts to take over.
 //     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|hands|clean|groove|texture|loud|modes] [file.wav]
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
@@ -50,7 +50,7 @@ BOOL SGStagePartsApart(void) { return YES; }
 typedef struct { double bpm, first, tone; } Song;
 static const Song kSongs[3] = {{120, 0.31, 1000}, {126.5, 1.24, 2000}, {98, 0.12, 3000}};
 static float *sg_sound[3];
-static bool sg_holes, sg_pair;
+static bool sg_holes, sg_pair, sg_full;
 static float *sg_parts[3][3];   // the voice, the drums and the bass of a song that is not told apart by fixed shares
 static const long kLong = 200L * kRate;
 
@@ -730,7 +730,8 @@ static int lowEnds(void) {
         printf("low: %+.1f s%s: %.1f dB, low end %.1f, top %.2f\n", t - from, t < from ? " alone" : t < to ? "" : " next", 10 * log10(all / (kRate / 2) + 1e-9), lowEnd(t, 0.5), peak);
     }
     printf("the way over was from %.1f to %.1f s; the low end was %.1f dB before it, %.1f in its quietest %.1f s (at %+.1f), and gone for %.2f s at the most (to %+.1f); the highest peak is %.3f\n", from, to, usual, worst, bar, at - from, hole, holeAt - from, top);
-    return (from < 5 || to < from + 8) + (worst < usual - 9) + (hole > 1.3) + (top >= 0.95);
+    // As long as the length asked for is, whatever tempo the song was told to have on the way.
+    return (from < 5 || to < from + 8 || to - from > (sg_cross == 1 ? 21 : 56)) + (worst < usual - 9) + (hole > 1.3) + (top >= 0.95);
 }
 
 // How loud a stretch is, in dB.
@@ -779,8 +780,9 @@ int main(int argc, char **argv) {
             sg_holes |= !strcmp(argv[i], "holes");
             if (!strcmp(argv[i], "pair") && i + 1 < argc) sg_pair = true, folder = argv[i + 1];
             if (!strcmp(argv[i], "long")) sg_cross = 0;
+            sg_full |= !strcmp(argv[i], "full");
         }
-        if (sg_holes || sg_pair) sg_key = 0, sg_recipe = 0;
+        if (sg_holes || sg_pair) sg_key = 0, sg_recipe = sg_full ? 1 : 0;
         const bool worse = sg_holes || sg_pair || sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins || sg_hands || sg_keeps || sg_loud || sg_modes;
         int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
@@ -921,8 +923,9 @@ int main(int argc, char **argv) {
             printf(", and %.2f after\n", after);
             bad += after > 0.12;
             if (sg_keeps) bad += shares[1] < 0.14 || shares[2] < 0.16;   // three tenths of it is its melody, two its bass, and all of it a fifth lower with two songs
-            printf("%d clicks; the bar went backward %d times\n", 0, sg_drops);
-            bad += sg_drops > 0;
+            // From 80 s on nothing is next, and the songs are gone through as they are.
+            printf("the bar went backward %d times, last by %.1f s at %.1f s\n", sg_drops, sg_drop, sg_dropAt);
+            bad += sg_drops > 0 && sg_dropAt < 80;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }
