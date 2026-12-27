@@ -10,7 +10,7 @@ for shot in 1 2 3 4 5 6 7 8 9 10 11 12; do
     xcrun simctl io "$1" screenshot --type=jpeg "$2/screen-$shot.jpg" >/dev/null 2>&1 || true
     sleep 1.2
 done
-sleep 16
+sleep 20
 cp "$(xcrun simctl get_app_container "$1" com.stemfy.stemdeck data)"/Documents/*.jpg "$2/"
 xcrun simctl terminate "$1" com.stemfy.stemdeck || true
 grep "deck:" "$2/log.txt" || true

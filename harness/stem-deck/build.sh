@@ -12,7 +12,7 @@ xcrun -sdk iphonesimulator clang -target "$ARCH"-apple-ios17.0-simulator -fobjc-
     "$P"/PlayerStems.m "$P"/PlayerStemBar.m "$P"/PlayerStemRing.m "$P"/PlayerStemOptions.m "$P"/PlayerStemStrategy.m "$P"/PlayerMashup.m \
     "$SRC"/Redesigned/Kit/SGRTokens.m "$SRC"/Redesigned/Kit/SGRGlass.m "$SRC"/Redesigned/Kit/SGRGlyph.m "$SRC"/Redesigned/Kit/SGRPalette.m "$SRC"/Redesigned/Kit/SGRRestyle.m \
     "$SRC"/Settings/SGMarquee.m "$SRC"/Settings/SGPage.m "$SRC"/Settings/SGPageStyle.m "$SRC"/Settings/SGRestartBar.m "$SRC"/Settings/SGModPage.m "$SRC"/Settings/SGPictureCell.m "$SRC"/Settings/SGGlowSwitch.m \
-    "$SRC"/Core/SGLanguage.m "$SRC"/Core/Languages/*.m "$SRC"/Core/SGLog.m "$SRC"/Core/SGPrefs.m "$SRC"/Core/SGViewTree.m "$SRC"/Core/SGFlagForce.m "$SRC"/Core/SGUIMode.m "$SRC"/Core/SGBackdrop.m "$SRC"/Core/SGVitrineMark.m "$SRC"/Core/SGLRU.m \
+    "$SRC"/Core/SGLanguage.m "$SRC"/Core/Languages/*.m "$SRC"/Core/SGLog.m "$SRC"/Core/SGPrefs.m "$SRC"/Core/SGViewTree.m "$SRC"/Core/SGFlagForce.m "$SRC"/Core/SGUIMode.m "$SRC"/Core/SGBackdrop.m "$SRC"/Core/SGBackdropLuma.m "$SRC"/Core/SGVitrineMark.m "$SRC"/Core/SGLRU.m \
     "$SRC"/Core/SGGlass.m "$SRC"/Core/SGLegacyGlass.m "$SRC"/Core/SGGlassTouch.m "$SRC"/Shared/Sing/SGSingBeat.m \
     -framework UIKit -framework QuartzCore -framework CoreGraphics -framework CoreText -framework CoreImage -framework Foundation -framework Symbols -framework Accelerate -framework Metal -framework AVFoundation -lz \
     -o "$OUT/StemDeck.app/StemDeck"

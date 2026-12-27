@@ -289,35 +289,36 @@ static id deck(void) {
     [self at:9.4 do:^{ set(27, SGSingStemOver, NO, 1 << SGSingMixDrums | 1 << SGSingMixBass, 1 << SGSingMixMelody); }];
     [self at:10.4 shoot:@"two-layer"];
     [self at:10.6 do:^{ [deck() toggleParts]; }];
-    [self through:10.63 to:11.2 shoot:@"two-split"];
-    [self at:12 shoot:@"two-four"];
-    [self at:12.2 do:^{ [deck() toggleParts]; }];
+    // Apart from each other: pictures in a row leave the animation no time between them.
+    for (int i = 0; i < 3; i++) [self at:10.75 + i * 0.6 shoot:@"two-split"];
+    [self at:14.5 shoot:@"two-four"];
+    [self at:14.7 do:^{ [deck() toggleParts]; }];
     // The fader, to the other song.
-    [self at:13.2 do:^{
+    [self at:15.7 do:^{
         set(12, SGSingStemOver, YES, 0xE, 0);
         [deck() showSlot:YES];
     }];
-    [self at:13.9 shoot:@"fader-middle"];
-    [self at:14 do:^{ sg.fader = 0.6; [deck() aim:YES]; [deck() draw]; [deck() showTitle]; }];
-    [self at:14.8 shoot:@"fader-other"];
-    [self at:15 do:^{ sg.fader = 0; [deck() showSlot:NO]; set(9, SGSingStemAlone, NO, 0, 0); }];
+    [self at:16.4 shoot:@"fader-middle"];
+    [self at:16.5 do:^{ sg.fader = 0.6; [deck() aim:YES]; [deck() draw]; [deck() showTitle]; }];
+    [self at:17.3 shoot:@"fader-other"];
+    [self at:17.5 do:^{ sg.fader = 0; [deck() showSlot:NO]; set(9, SGSingStemAlone, NO, 0, 0); }];
     // The options, a tab after another.
-    [self at:15.6 do:^{
+    [self at:18.1 do:^{
         sg.will[0] = 0, sg.will[1] = 0, sg.will[2] = 2, sg.will[3] = 1;
         SGRPlayerStemOptionsPresent(sg_host);
     }];
     for (int tab = 0; tab < 4; tab++) {
-        [self at:17 + tab * 1.4 do:^{
+        [self at:19.5 + tab * 1.4 do:^{
             UINavigationController *nav = (UINavigationController *)self.window.rootViewController.presentedViewController;
             UISegmentedControl *tabs = (UISegmentedControl *)nav.topViewController.navigationItem.titleView;
             if (![tabs isKindOfClass:UISegmentedControl.class]) return;
             tabs.selectedSegmentIndex = tab;
             [tabs sendActionsForControlEvents:UIControlEventValueChanged];
         }];
-        if (tab) [self at:17 + tab * 1.4 + 0.12 shoot:[NSString stringWithFormat:@"tab%d-goes", tab]];
-        [self at:18 + tab * 1.4 shoot:[NSString stringWithFormat:@"tab%d", tab]];
+        if (tab) [self at:19.5 + tab * 1.4 + 0.12 shoot:[NSString stringWithFormat:@"tab%d-goes", tab]];
+        [self at:20.5 + tab * 1.4 shoot:[NSString stringWithFormat:@"tab%d", tab]];
     }
-    [self at:23.5 do:^{ NSLog(@"deck: done"); printf("deck: done\n"); fflush(stdout); }];
+    [self at:26 do:^{ NSLog(@"deck: done"); printf("deck: done\n"); fflush(stdout); }];
     return YES;
 }
 
