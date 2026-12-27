@@ -225,7 +225,7 @@ void SGUndressPageBar(UIViewController *page) {}
 }
 
 // The covers are made a while after launch, on a busy Mac a long one.
-static const double kReady = 8;
+static const double kReady = 14;
 - (void)at:(double)seconds do:(void (^)(void))does {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((seconds < 1 ? seconds : seconds + kReady) * NSEC_PER_SEC)), dispatch_get_main_queue(), does);
 }

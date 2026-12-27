@@ -181,6 +181,7 @@ static void after(double seconds, void (^does)(void)) {
 
 static double sg_began;
 static atomic_bool sg_skips;
+static int sg_begans;
 static void skipTo(int track, SGSingLeave how) {
     printf("%.1f s: asked for song %d (%d): ready to go over %d, it does %d\n", now() - sg_began, track, (int)how, SGSingMashupCanCross(), SGSingMashupLeave(how));
     atomic_store(&sg_skips, true);
@@ -188,6 +189,7 @@ static void skipTo(int track, SGSingLeave how) {
     SGSingEngineSetLeadCap(sg_engine, 0);
     after(0.7, ^{ atomic_store(&sg_next, track); });
     after(0.8, ^{
+        sg_begans++;
         SGSingMashupSongBegan(SGSingEngineWhere(sg_engine).written, sg_from[track], [NSString stringWithFormat:@"song %d", track]);
         SGSingEngineLanded(sg_engine, atomic_load(&sg_place) / (double)kRate);
         SGSingEngineSetLeadCap(sg_engine, INFINITY);
@@ -272,7 +274,7 @@ static void watch(void) {
         last.known = NO;
     } else {
         SGSingStemBar bar = SGSingMashupBar();
-        int track = atomic_load(&sg_track);
+        int track = atomic_load(&sg_track) + 10 * sg_begans;   // one that follows itself is another
         double fall = last.at - bar.at;
         if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.5 && bar.at >= 1) {
             sg_drops++;
@@ -403,7 +405,7 @@ static int beds(void) {
             for (long i = (long)(key + 0.1 * kRate); i < (long)(bed.entry + SGSingBedPlace(&plan, plan.join) - 0.05 * kRate); i++) thin = MAX(thin, abs(bed.loop[p][0][i]));
             for (long i = (long)(bed.entry + SGSingBedPlace(&plan, plan.join)); i < (long)bed.frames; i++) whole = MAX(whole, abs(bed.loop[p][0][i]));
             printf("bed: the bass is %d at most in the last beats, and %d after them\n", thin, whole);
-            bad += thin > 4000 || thin < 1500 || whole < 7500;
+            bad += thin > 5000 || thin < 2500 || whole < 7500;
         }
         double first = pitch(bed.loop[p][0], (long)(turn + 2 * kRate), (long)(turn + 3 * kRate)), late = pitch(bed.loop[p][0], (long)(key - kRate), (long)(key - 0.1 * kRate)), after = pitch(bed.loop[p][0], (long)(key + 0.1 * kRate), (long)(key + 0.7 * kRate)),
                alone = pitch(bed.loop[p][0], (long)(bed.entry + SGSingBedPlace(&plan, plan.join) + 0.1 * kRate), (long)bed.frames - 2000);

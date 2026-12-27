@@ -180,11 +180,18 @@ static UIImage *raysOf(UIImage *image) {
     _cover = cover;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        UIImage *disc = faded(cover, 720, 0.97, YES), *haze = faded(blurred(cover), 256, 0, NO), *rays = raysOf(cover);
+        // The disc as soon as there is one: what lies round it takes longer.
+        UIImage *disc = faded(cover, 720, 0.97, YES);
         dispatch_async(dispatch_get_main_queue(), ^{
             SGRStemSong *song = weakSelf;
             if (!song || song->_cover != cover) return;
             song.disc = disc;
+            SGRPlayerStemsRefresh();
+        });
+        UIImage *haze = faded(blurred(cover), 256, 0, NO), *rays = raysOf(cover);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGRStemSong *song = weakSelf;
+            if (!song || song->_cover != cover) return;
             song.haze = haze;
             song.rays = rays;
             SGRPlayerStemsRefresh();
@@ -340,7 +347,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 
 @implementation SGRStemPart {
     UIView *_badge, *_rim;
-    CAShapeLayer *_half;   // the half of the rim that is of the other song
+    UIView *_over;         // on the rim, whose border would hide a layer of its own:
+    CAShapeLayer *_half;   // the half of it that is of the other song
     UIImageView *_glyph;
     UILabel *_name;
     BOOL _held, _turning;
@@ -366,8 +374,11 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _half.fillColor = nil;
     _half.lineWidth = 2.5;
     _half.hidden = YES;
-    [_rim.layer addSublayer:_half];
     [self addSubview:_rim];
+    _over = [UIView new];
+    _over.userInteractionEnabled = NO;
+    [_over.layer addSublayer:_half];
+    [self addSubview:_over];
     _badge = [UIView new];
     _badge.userInteractionEnabled = NO;
     _badge.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
@@ -399,8 +410,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _disc.bounds = CGRectMake(0, 0, side, side);
     _disc.center = CGPointMake(side / 2, side / 2);
     // Neither is moved while it is larger with the sound.
-    _rim.bounds = _disc.bounds;
-    _rim.center = CGPointMake(side / 2, side / 2);
+    _rim.bounds = _over.bounds = _disc.bounds;
+    _rim.center = _over.center = CGPointMake(side / 2, side / 2);
     _rim.layer.cornerRadius = side / 2;
     _half.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(side / 2, side / 2) radius:side / 2 - 1.25 startAngle:-M_PI_2 endAngle:M_PI_2 clockwise:YES].CGPath;
     _ring.center = CGPointMake(side / 2, side / 2);
@@ -440,7 +451,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _told = told;
     void (^change)(void) = ^{
         self->_name.alpha = told ? 1 : 0;
-        self->_rim.alpha = self->_badge.alpha = told ? 0.35 + 0.65 * self->_volume : 0;
+        self->_rim.alpha = self->_over.alpha = self->_badge.alpha = told ? 0.35 + 0.65 * self->_volume : 0;
     };
     if (animated) SGRAnimate(SGRMotionFade, change, nil);
     else change();
@@ -453,7 +464,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _beats = scale;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _disc.transform = _rim.transform = CGAffineTransformMakeScale(scale, scale);
+    _disc.transform = _rim.transform = _over.transform = CGAffineTransformMakeScale(scale, scale);
     _ring.radius = self.bounds.size.width / 2 * scale;
     [CATransaction commit];
 }
@@ -466,7 +477,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     if (volume == _volume) return;
     _volume = volume;
     _name.text = volume == 1 ? _called : [NSString stringWithFormat:@"%@ · %.0f%%", _called, volume * 100];
-    if (_told) _rim.alpha = _badge.alpha = 0.35 + 0.65 * volume;
+    if (_told) _rim.alpha = _over.alpha = _badge.alpha = 0.35 + 0.65 * volume;
     _disc.alpha = 0.3 + 0.7 * volume;
 }
 
@@ -618,7 +629,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     double _waits[kSGSingMixParts];     // and the seconds until it goes
     CGPoint _homes[kSGSingMixParts];    // that place
     BOOL _splits;                       // they are on their way
-    CAShapeLayer *_goo;                 // what they are held to the disc by meanwhile
+    CAShapeLayer *_goo[2];              // what they are held to either disc by meanwhile
     SGRStemRing *_rings[2];
     CADisplayLink *_beats;              // draws the rings while the song plays
     BOOL _hears;                        // the sound is asked for (SGRPlayerSoundWanted)
@@ -697,9 +708,11 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     _third.isAccessibilityElement = NO;
     _third.alpha = 0;
     [self addSubview:_third];
-    _goo = [CAShapeLayer layer];
-    _goo.hidden = YES;
-    [self.layer addSublayer:_goo];
+    for (int i = 0; i < 2; i++) {
+        _goo[i] = [CAShapeLayer layer];
+        _goo[i].hidden = YES;
+        [self.layer addSublayer:_goo[i]];
+    }
 
     __weak typeof(self) weakSelf = self;
     NSMutableArray<SGRStemPart *> *parts = [NSMutableArray array];
@@ -899,7 +912,9 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 
 // The rings, drawn from the sound while there is any.
 - (void)beatOn:(BOOL)on {
-    on = on && self.window && !SGRReduceMotion() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+    // Nor on a hot phone or a saving one, whose power the models need.
+    NSProcessInfo *phone = NSProcessInfo.processInfo;
+    on = on && self.window && !SGRReduceMotion() && !phone.lowPowerModeEnabled && phone.thermalState < NSProcessInfoThermalStateSerious && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
     if (on != _hears) SGRPlayerSoundWanted(_hears = on);
     if (on == (_beats != nil)) return;
     if (!on) {
@@ -1497,7 +1512,7 @@ static UIControl *addControl(void) {
 // Where they were going to, at once.
 - (void)settleParts {
     _splits = NO;
-    _goo.hidden = YES;
+    _goo[0].hidden = _goo[1].hidden = YES;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
         _split[i] = (Spring){_open ? 1 : 0, 0, _open ? 1 : 0};
         _waits[i] = 0;
@@ -1515,7 +1530,7 @@ static UIControl *addControl(void) {
 - (void)drawSplit {
     const NSInteger other = 1 - _main;
     const CGFloat side = MAX(1, _parts[0].bounds.size.width);
-    CGMutablePathRef held = CGPathCreateMutable();
+    CGMutablePathRef held[2] = {CGPathCreateMutable(), CGPathCreateMutable()};
     double most = 0;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) most = MAX(most, _split[i].at);
     [CATransaction begin];
@@ -1535,14 +1550,18 @@ static UIControl *addControl(void) {
         // What it leaves behind shrinks as it goes, and holds on to it for a while.
         const CGFloat left = radius * MAX(0, 1 - 1.5 * t);
         UIBezierPath *neck = left > 3 ? neckOf(out, left, at, side / 2 * scale) : nil;
-        if (neck) CGPathAddPath(held, NULL, neck.CGPath);
-        if (left > 1) CGPathAddEllipseInRect(held, NULL, CGRectMake(out.x - left, out.y - left, 2 * left, 2 * left));
+        // Twice, for what runs the other way round than the circle not to cut a gap out of it.
+        for (int k = 0; neck && k < 2; k++) CGPathAddPath(held[from], NULL, neck.CGPath);
+        if (left > 1) CGPathAddEllipseInRect(held[from], NULL, CGRectMake(out.x - left, out.y - left, 2 * left, 2 * left));
     }
-    _goo.path = held;
-    _goo.fillColor = (_discs[_main].song.tint ?: SGRSolidGlassFill()).CGColor;
-    _goo.hidden = most > 0.95;
+    for (int i = 0; i < 2; i++) {
+        _goo[i].path = held[i];
+        _goo[i].fillColor = (_discs[i].song.tint ?: SGRSolidGlassFill()).CGColor;
+        _goo[i].hidden = most > 0.95;
+    }
     [CATransaction commit];
-    CGPathRelease(held);
+    CGPathRelease(held[0]);
+    CGPathRelease(held[1]);
 }
 
 #pragma mark what it does

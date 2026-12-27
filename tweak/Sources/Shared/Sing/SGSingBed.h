@@ -47,9 +47,9 @@ void SGSingBedBreathes(SGSingBedBreath *breath, const SGSingBedPlan *plan, int p
 static inline float SGSingBedBreathOf(SGSingBedBreath *breath, double at, float value) {
     if (at <= breath->thins || at >= breath->drops) return value;
     const float back = (float)fmin(1, (breath->drops - at) / (0.006 * breath->rate)), in = (float)fmin(1, (at - breath->thins) / (0.03 * breath->rate));
-    if (breath->part == kSGSingMashBass) return value * (1 - 0.65f * in * back);
+    if (breath->part == kSGSingMashBass) return value * (1 - 0.5f * in * back);
     if (!breath->begun) SGSingPassSet(&breath->pass, breath->part == kSGSingMashDrums ? 190 : 130, breath->rate), breath->begun = true;
-    return value + 0.7f * (SGSingPassHigh(&breath->pass, value) - value) * in * back;
+    return value + 0.55f * (SGSingPassHigh(&breath->pass, value) - value) * in * back;
 }
 // Into `bed`, whose loops are malloc'd and the caller's: all but the vocals, those `loop` has. `loop` is the clip's bars at the song's
 // tempo and in a key that goes with it. False without the memory. Any thread; it takes a phone some tenths of a second.
