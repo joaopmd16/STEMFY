@@ -50,6 +50,9 @@ BOOL SGStagePartsApart(void) { return YES; }
 typedef struct { double bpm, first, tone; } Song;
 static const Song kSongs[3] = {{120, 0.31, 1000}, {126.5, 1.24, 2000}, {98, 0.12, 3000}};
 static float *sg_sound[3];
+static bool sg_holes, sg_pair;
+static float *sg_parts[3][3];   // the voice, the drums and the bass of a song that is not told apart by fixed shares
+static const long kLong = 200L * kRate;
 
 // Kick, snare and hat, and a short tone of its own on each beat, twice as loud on the first of a bar.
 static void make(int s) {
@@ -132,9 +135,6 @@ static double now(void) {
     return mach_absolute_time() * (double)base.numer / base.denom / 1e9;
 }
 
-static bool sg_holes, sg_pair;
-static float *sg_parts[3][3];   // the voice, the drums and the bass of a song that is not told apart by fixed shares
-static const long kLong = 200L * kRate;
 // Which song a window is of and where in it, by its loudest frames: -1 for none.
 static long placeOf(const float *window, int *song) {
     int at = 0;
