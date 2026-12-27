@@ -107,6 +107,8 @@ void SGNowPlayingSetElapsed(double seconds) {
     resend(@[], nil);
 }
 
+void SGNowPlayingResend(void) { resend(@[], nil); }
+
 void SGNowPlayingSetRate(double rate) {
     @synchronized (sg_lock) {
         if (!sg_clockAt || sg_rate <= 0 || fabs(rate - sg_rate) < 0.001) return;

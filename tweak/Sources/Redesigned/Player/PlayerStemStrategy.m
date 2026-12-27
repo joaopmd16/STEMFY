@@ -40,10 +40,8 @@ static int heardKey(int key) {
 }
 
 - (void)refresh {
-    SGSingStemPhase phase = SGSingMashupPhase();
-    const BOOL two = phase == SGSingStemOver || phase == SGSingStemCrossing;
-    NSString *base = SGSingMashupGoingTo() ?: SGSingMashupBaseTrack();
-    int lead = SGSingFactsOf(SGURIString(SGPlayerState().track.URI)).key, other = two ? heardKey(SGSingFactsOf(base).key) : -1;
+    NSString *base = SGRPlayerStemsNext();
+    int lead = SGSingFactsOf(SGURIString(SGPlayerState().track.URI)).key, other = base ? heardKey(SGSingFactsOf(base).key) : -1;
     if (lead == _lead && other == _other) return;
     _lead = lead, _other = other;
     [self setNeedsDisplay];
@@ -142,12 +140,12 @@ static NSString *factsText(NSString *uri, BOOL shifted) {
 UIViewController *SGRPlayerStemKeyPage(SGModRow *choice) {
     SGModRow *lead = SGStatRow(@"This song", ^NSString * { return factsText(SGURIString(SGPlayerState().track.URI), NO); });
     SGModRow *other = SGStatRow(@"The other", ^NSString * {
-        NSString *base = SGSingMashupGoingTo() ?: SGSingMashupBaseTrack();
+        NSString *base = SGRPlayerStemsNext();
         return base ? factsText(base, YES) : @"–";
     });
     return [[SGRStemKeyPage alloc] initWithTitle:@"Key strategy" intro:nil sections:@[
         SGSection(nil, @[lead, other]),
-        SGNotedSection(@"Key", @[choice], @"Key matching needs two songs: mix one with this song to see both here. The hours beside this song's go with it."),
+        SGNotedSection(@"Key", @[choice], @"This song's key and the next one's. The hours beside this song's go with it, and the other song is brought to the nearest of them."),
     ] footer:nil];
 }
 

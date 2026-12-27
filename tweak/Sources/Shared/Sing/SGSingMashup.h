@@ -25,5 +25,7 @@ BOOL SGSingMashupShed(void);
 void SGSingMashupMayHold(BOOL may);
 // Sing.x's: the song to come with that URI told by its name to the lyrics' sources.
 void SGSingNameTrack(NSString *uri);
+// StemClock.x's: the lock screen's clock looked at, twice a second and as the mode goes; `plays`, whether the song does. Main thread.
+void SGStemClockLook(BOOL plays);
 // Sing.x's: Spotify asked to go to this second of the song.
 void SGKaraokeSeekTo(double seconds);

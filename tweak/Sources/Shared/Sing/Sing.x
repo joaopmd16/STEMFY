@@ -1771,6 +1771,7 @@ void SGSingMashupGoTo(NSString *uri, SGSingLeave how) {
 static void tellStems(void) {
     if (SGSingMashupNow() == SGSingMashupOff) return;
     applyHold(atomic_load(&sg_engine));
+    SGStemClockLook(SGPlayerState().isPlaying && !SGPlayerState().isPaused);
     if (SGSingMashupPhase() == SGSingStemCrossing) return;
     SPTPlayerState *state = SGPlayerState();
     if (!state.isPlaying || state.isPaused || atomic_load(&sg_commandAt)) return;
@@ -1817,6 +1818,7 @@ void SGSingMashupTurn(BOOL on) {
     static float level;
     if (!on) {
         SGSingMashupStop();
+        SGStemClockLook(NO);
         readHeat();
         SGSingGlideOn(atomic_load(&sg_engine), NO);
         sg_picked = nil;

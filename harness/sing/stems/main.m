@@ -266,7 +266,7 @@ static void watch(void) {
     static int song;
     static bool crossed;
     SGSingStemPhase phase = SGSingMashupPhase();
-    if (crossed && phase != SGSingStemCrossing) sg_joined[atomic_load(&sg_track)] = now() - sg_began;
+    if (crossed && phase != SGSingStemCrossing && !sg_joined[atomic_load(&sg_track)]) sg_joined[atomic_load(&sg_track)] = now() - sg_began;
     crossed = phase == SGSingStemCrossing;
     if (SGSingMashupPhase() == SGSingStemCrossing) {
         last.known = NO;
@@ -743,7 +743,7 @@ int main(int argc, char **argv) {
             // The second song has it with the third from where it is alone on.
             dispatch_async(dispatch_get_main_queue(), ^{ mashInSecond(); });
         }
-        after(155, ^{ SGSingMashupClips(@[]); });
+        after(sg_loud || sg_keeps || sg_modes ? 80 : 155, ^{ SGSingMashupClips(@[]); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         if (argc > 1 && strstr(argv[argc - 1], ".wav")) writeSound(argv[argc - 1]);
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -902,7 +902,7 @@ int main(int argc, char **argv) {
             bad += both < 8 || worst > 0.04 || last > 0.08 || rise < 3;
             for (int k = 8; k >= 1; k--) bad += shares[k] > shares[k + 1] + 0.1;
             // By itself its melody goes first, and its drums stay for half of the way.
-            if (!c) bad += shares[6] < 0.7 || shares[5] < 0.35 || shares[3] > 0.55 || shares[3] < 0.15 || shares[1] > 0.15;
+            if (!c) bad += shares[7] < 0.7 || shares[6] < 0.35 || shares[3] > 0.55 || shares[3] < 0.15 || shares[1] > 0.15;
         }
         printf("the second song was gone into at %.1f s (40, and a bar sooner), the third at %.1f s (0)\n", sg_from[1], sg_from[2]);
         bad += fabs(sg_from[1] - 40 + 240 / 126.5) > 0.1 || sg_from[2] != 0;

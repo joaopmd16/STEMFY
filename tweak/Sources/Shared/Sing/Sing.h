@@ -281,7 +281,7 @@ void SGSingMashupSetFader(double place);
 double SGSingMashupSpeed(void);
 void SGSingMashupSetSpeed(double speed);
 double SGSingMashupPace(void);      // how fast it is heard, that speed and the tempo two songs share together
-double SGSingMashupShifted(void);   // the semitones the other song is shifted by, with two
+double SGSingMashupShifted(void);   // the semitones the other song is shifted by, or the next one is to be
 // How well a song goes after the one that plays, 0 to 100 by its tempo and its key; -1 with neither known.
 int SGSingMashupMatch(NSString *uri);
 // Its tempo and key asked for, of a song nothing is known of; `done` where they are told. Main thread.

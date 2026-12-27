@@ -729,6 +729,8 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
             break;
         }
         if (engine->loopAt < 0) engine->loopAt = 0;
+        // What is played once goes in a moment at its end, where nothing took over from it.
+        const float ends = base->repeats ? 1 : fminf(1, (float)(length - engine->loopAt) / (0.012f * rate));
         float l = 0, r = 0;
         for (int p = 0; p < kSGSingMashParts; p++) {
             float part = p == kSGSingMashVocals && muted ? 0 : parts[p];
@@ -751,8 +753,8 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
             if (engine->goesAt >= (double)goes->frames) engine->goesAt -= (double)goes->frames;
             engine->goesAmount = fmaxf(0, engine->goesAmount - goesBy);
         }
-        left[i] += engine->baseAmount * l;
-        right[i] += engine->baseAmount * r;
+        left[i] += engine->baseAmount * ends * l;
+        right[i] += engine->baseAmount * ends * r;
         heard = fmaxf(heard, engine->baseAmount * fmaxf(engine->partAmount[kSGSingMashRest], engine->partAmount[kSGSingMashDrums]));
         engine->loopAt += step;
     }

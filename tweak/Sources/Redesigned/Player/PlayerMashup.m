@@ -1,4 +1,5 @@
-// The stem mode's button in the player's header (PlayerHeader.x places it): two circles that cross, the two songs. A tap turns the
+// The stem mode's button in the player's header (PlayerHeader.x places it): two circles that cross, the two songs, and its name beside
+// them, as the sign alone told nobody what it turns on. A tap turns the
 // cover into the discs (PlayerStems.m), and another brings it back; it is lit while the mode is on (Sing.h).
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
@@ -40,13 +41,22 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
 
 @interface SGRMashupButton : SGRGlyphButton
 - (void)setUp;
+@property (nonatomic, readonly) CGFloat wide;
 @end
 
-@implementation SGRMashupButton
+static const CGFloat kEdge = 13, kBetween = 7;
+
+@implementation SGRMashupButton {
+    UILabel *_word;
+}
 
 - (void)setUp {
     self.glyph.image = SGRMashupSign();
     [self.glyph sizeToFit];
+    _word = [UILabel new];
+    _word.text = SGL(@"Stems");
+    _word.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightSemibold, UIContentSizeCategoryLarge);
+    [self addSubview:_word];
     __weak SGRMashupButton *weakSelf = self;
     self.onTap = ^{ [weakSelf tappedMashup]; };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:SGSingMashupDidChangeNotification object:nil];
@@ -84,7 +94,22 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
     BOOL on = SGSingMashupNow() != SGSingMashupOff;
     UIColor *tint = on ? SGRPlayerLitColor() : UIColor.whiteColor;
     if (![self.glyph.tintColor isEqual:tint]) self.glyph.tintColor = tint;
+    _word.textColor = tint;
     self.accessibilityValue = on ? SGL(@"On") : SGL(@"Off");
+}
+
+- (CGFloat)wide {
+    return ceil(2 * kEdge + self.glyph.intrinsicContentSize.width + kBetween + _word.intrinsicContentSize.width);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    const CGSize sign = self.glyph.intrinsicContentSize, word = _word.intrinsicContentSize;
+    const CGFloat width = self.bounds.size.width, middle = CGRectGetMidY(self.bounds), from = kEdge + sign.width + kBetween;
+    const BOOL mirrored = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    self.glyph.center = CGPointMake(mirrored ? width - kEdge - sign.width / 2 : kEdge + sign.width / 2, middle);
+    _word.frame = CGRectMake(mirrored ? width - from - ceil(word.width) : from, round(middle - word.height / 2), ceil(word.width), ceil(word.height));
+    [self bringSubviewToFront:_word];
 }
 
 - (void)tappedMashup {
@@ -114,4 +139,8 @@ SGRGlyphButton *SGRPlayerMakeMashupButton(void) {
     SGRMashupButton *button = [SGRMashupButton buttonWithSymbol:@"circle" pointSize:17 title:SGL(@"Stem mode")];
     [button setUp];
     return button;
+}
+
+CGFloat SGRPlayerMashupButtonWidth(UIView *button) {
+    return [button isKindOfClass:SGRMashupButton.class] ? ((SGRMashupButton *)button).wide : button.bounds.size.width;
 }

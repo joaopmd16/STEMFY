@@ -13,6 +13,8 @@
 void SGNowPlayingSetExtras(NSString *owner, NSDictionary *extras, NSString *title);
 // Sends the info again with this elapsed time, when the position moved with no word from Spotify. Main thread.
 void SGNowPlayingSetElapsed(double seconds);
+// Sends the info again with its clock moved on, for a hook that shows it another way by now. Main thread.
+void SGNowPlayingResend(void);
 // Sends the info again with this rate, when the speed changed with no word from Spotify, unless it has that one or says
 // the song stands still. Main thread.
 void SGNowPlayingSetRate(double rate);

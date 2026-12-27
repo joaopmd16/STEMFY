@@ -133,15 +133,15 @@ SGSingRecipe SGSingRecipeOf(SGSingStrategy strategy, const SGSingStemFacts mine[
     const double clash = theirs808 * held(1.25 * (1 - fits(&other[D], sung, turn, clock, 1)));
     score[D][kSGSingSwaps] = other[D].heard ? 0.68 + 0.1 * beats - 0.6 * clash - 0.25 * clash * busy : 0.1;
     score[D][kSGSingKeeps] = 0.44 + 0.14 * clash;
-    score[D][kSGSingLayers] = other[D].heard ? 0.4 + 0.1 * beats + 0.14 * held(1 - mine[D].density / 14) + 0.1 * clash - 0.12 * held((mine[D].density + other[D].density - 20) / 10) : 0;
+    score[D][kSGSingLayers] = other[D].heard ? 0.4 + 0.1 * beats + 0.14 * held(1 - mine[D].density / 14) + 0.1 * clash - 0.25 * held((other[D].density - 10) / 8) : 0;
     // One without a low end of its own would leave none, and does as a color over the one there is.
     const double low = fits(&other[B], sung, turn, clock, other[B].tonal), thin = held((0.3 - other[B].share[0]) / 0.2);
-    score[B][kSGSingSwaps] = other[B].heard ? 0.28 + 0.5 * low - 0.35 * thin : 0.1;
+    score[B][kSGSingSwaps] = other[B].heard ? 0.2 + 0.58 * low - 0.35 * thin : 0.1;
     score[B][kSGSingKeeps] = mine[B].heard ? 0.43 : 0.2;
     score[B][kSGSingLayers] = other[B].heard && mine[B].heard ? 0.2 + 0.25 * low + 0.35 * thin : 0;
     score[B][kSGSingLeaves] = 0.12;
     const double tune = fits(&other[R], sung, turn, clock, other[R].tonal), both = mine[R].full + other[R].full;
-    score[R][kSGSingSwaps] = other[R].heard ? 0.24 + 0.5 * tune : 0.1;
+    score[R][kSGSingSwaps] = other[R].heard ? 0.16 + 0.58 * tune : 0.1;
     score[R][kSGSingKeeps] = mine[R].heard ? 0.46 : 0.2;
     score[R][kSGSingLayers] = other[R].heard && mine[R].heard ? 0.1 + 0.46 * tune + 0.32 * (1 - other[R].full) - 0.35 * held(both - 1.1) : 0;
     score[R][kSGSingLeaves] = 0.15;

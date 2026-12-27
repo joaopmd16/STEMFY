@@ -2656,7 +2656,8 @@ double SGSingMashupPace(void) { return sg_mixes && sg_state != SGSingMashupOff ?
 
 double SGSingMashupShifted(void) {
     __block double by = 0;
-    if (sg_queue && (sg_phase == SGSingStemOver || sg_phase == SGSingStemCrossing)) dispatch_sync(sg_queue, ^{ by = sg_underPlan.shift; });
+    // With one song alone, what the next one's music in hand is.
+    if (sg_queue && sg_state != SGSingMashupOff) dispatch_sync(sg_queue, ^{ by = sg_now == SGSingStemMixed || (sg_now == SGSingStemAlone && ![sg_underOf isEqualToString:sg_likeliest]) ? 0 : sg_underPlan.shift; });
     return by;
 }
 

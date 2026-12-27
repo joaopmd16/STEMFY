@@ -1,18 +1,25 @@
 // The stem mode's bar (PlayerMix.h): not the song but the stretch of it that is heard before the next takes over (SGSingStemBar).
-// The next song's cover stands on it where that one comes in, and from there on what has played is drawn in that cover's color.
-// In the last seconds before the mark a capsule of glass under the bar says what comes; the cover stays on the bar all along.
+// The next song's cover stands on it where that one comes in, and from there on the bar is blue: faintly where the two are to be together, and
+// fully as far as that has played. It is the same blue for every two songs, as it says where, not how well they go together.
+// In the last seconds before the mark a capsule of glass under the bar says what comes, and goes on until that song is alone: with a glyph for
+// each part, in the order they go over in, lit as it has. A tap on it has them begin now, a finger that rests on it has this song stay.
 // Threading: main thread only.
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
 #import "Core/SGLanguage.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Settings/SGPageStyle.h"
 #import "Shared/Sing/Sing.h"
+#import "Shared/Sing/SGSingMix.h"
 #import "Player.h"
 #import "PlayerMix.h"
 
 static const CGFloat kLine = 7, kLineY = 22, kMark = 22, kTimesTop = 38, kPillTop = 40, kPillHeight = 48, kPillCover = 32;
 static const double kTold = 5;   // seconds before the mark
 static char kPillKey;
+static const SGSingMixPart kOrder[kSGSingMixParts] = {SGSingMixDrums, SGSingMixBass, SGSingMixMelody, SGSingMixVocals};
+
+typedef NS_ENUM(NSInteger, Tells) { TellsNothing, TellsComing, TellsBoth };
 
 static NSString *clockText(double seconds) {
     long whole = lround(floor(fmax(0, seconds)));
@@ -20,16 +27,19 @@ static NSString *clockText(double seconds) {
 }
 
 @implementation SGRStemBar {
-    CALayer *_track, *_played, *_after;
+    CALayer *_track, *_zone, *_played, *_after;
     UIImageView *_mark, *_cover;
     UILabel *_at, *_to, *_says, *_name, *_left;
     UIView *_pill;
     CAShapeLayer *_arrow;
+    UIImageView *_glyphs[kSGSingMixParts];
     UIPanGestureRecognizer *_pan;
+    UITapGestureRecognizer *_tap;
     SGSingStemBar _bar;
     double _drag;          // where a finger has it, -1 for none
     double _farthest;      // it does not go back by less than a seek does: a better guess of where the song is would show as a twitch
-    BOOL _tells;
+    Tells _tells;
+    CGFloat _markAt;       // where the mark was put last
 }
 
 static UIImageView *roundCover(void) {
@@ -43,12 +53,16 @@ static UIImageView *roundCover(void) {
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _drag = -1;
-    _track = [CALayer layer], _played = [CALayer layer], _after = [CALayer layer];
+    _track = [CALayer layer], _zone = [CALayer layer], _played = [CALayer layer], _after = [CALayer layer];
+    UIColor *both = [UIColor colorWithRed:0.25 green:0.56 blue:1 alpha:1];
+    _zone.backgroundColor = [both colorWithAlphaComponent:0.42].CGColor;
+    _after.backgroundColor = both.CGColor;
     _track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.28].CGColor;
     _played.backgroundColor = UIColor.whiteColor.CGColor;
     _track.cornerRadius = kLine / 2;
     _track.masksToBounds = YES;
     [self.layer addSublayer:_track];
+    [_track addSublayer:_zone];
     [_track addSublayer:_after];
     [_track addSublayer:_played];
     _mark = roundCover();
@@ -65,7 +79,6 @@ static UIImageView *roundCover(void) {
     _to.textAlignment = NSTextAlignmentRight;
 
     _pill = [UIView new];
-    _pill.userInteractionEnabled = NO;
     _pill.alpha = 0;
     _pill.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     [self addSubview:_pill];
@@ -84,11 +97,22 @@ static UIImageView *roundCover(void) {
     _left.textColor = SGRPrimary();
     _left.textAlignment = NSTextAlignmentRight;
     for (UIView *view in @[_cover, _says, _name, _left]) [_pill addSubview:view];
+    for (int i = 0; i < kSGSingMixParts; i++) {
+        _glyphs[i] = SGSymbolView(SGSingMixPartSymbol(kOrder[i]), 12, UIImageSymbolWeightSemibold, 16);
+        _glyphs[i].tintColor = UIColor.whiteColor;
+        [_pill addSubview:_glyphs[i]];
+    }
+    [_pill addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(jump)]];
+    UILongPressGestureRecognizer *stay = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(stay:)];
+    stay.minimumPressDuration = 0.35;
+    [_pill addGestureRecognizer:stay];
 
     _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
     _pan.delegate = self;
     [self addGestureRecognizer:_pan];
-    [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+    _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)];
+    _tap.delegate = self;
+    [self addGestureRecognizer:_tap];
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitAdjustable;
     self.accessibilityLabel = SGL(@"Song position");
@@ -107,11 +131,6 @@ static UIImageView *roundCover(void) {
     _nextName = [name copy];
     _name.text = name;
     [self setNeedsLayout];
-}
-
-- (void)setNextColor:(UIColor *)color {
-    _nextColor = color;
-    _after.backgroundColor = (color ?: SGRPlayerLitColor()).CGColor;
 }
 
 - (BOOL)seeks {
@@ -133,33 +152,82 @@ static UIImageView *roundCover(void) {
     CGFloat width = self.bounds.size.width, x = [self xAt:at], mark = bar.mark >= 0 ? [self xAt:bar.mark] : width;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    CGRect track = CGRectMake(0, kLineY - kLine / 2, width, kLine), played = CGRectMake(0, 0, MIN(x, mark), kLine), after = CGRectMake(0, 0, x, kLine);
+    const BOOL marked = bar.mark >= 0;
+    CGRect track = CGRectMake(0, kLineY - kLine / 2, width, kLine), zone = CGRectMake(mark, 0, marked ? width - mark : 0, kLine), played = CGRectMake(0, 0, MIN(x, mark), kLine), after = CGRectMake(0, 0, x, kLine);
     if (!CGRectEqualToRect(_track.frame, track)) _track.frame = track;
+    if (fabs(_zone.frame.origin.x - zone.origin.x) > 0.2 || fabs(_zone.frame.size.width - zone.size.width) > 0.2) _zone.frame = zone;
     if (fabs(_played.frame.size.width - played.size.width) > 0.2) _played.frame = played;
     if (fabs(_after.frame.size.width - after.size.width) > 0.2) _after.frame = after;
     [CATransaction commit];
-    BOOL marked = bar.mark >= 0;
-    if (_mark.hidden == marked) _mark.hidden = !marked;
     CGPoint middle = CGPointMake(MAX(kMark / 2, MIN(mark, width - kMark / 2)), kLineY);
-    if (marked && fabs(_mark.center.x - middle.x) > 0.3) _mark.center = middle;
+    [self showMark:marked at:middle];
     NSString *now = bar.known ? clockText(at) : @"", *end = bar.known ? clockText(bar.to) : @"";
     if (![_at.text isEqualToString:now]) _at.text = now;
     if (![_to.text isEqualToString:end]) _to.text = end;
 
     double left = bar.mark - bar.at;
-    BOOL tells = marked && !paused && _drag < 0 && left > 0 && left <= kTold;
-    if (tells) {
+    const SGSingStemPhase phase = SGSingMashupPhase();
+    const BOOL both = phase == SGSingStemCrossing || (phase == SGSingStemOver && !SGSingMashupByHand());
+    Tells tells = !marked || paused || _drag >= 0 ? TellsNothing : both ? TellsBoth : phase == SGSingStemAlone && left > 0 && left <= kTold ? TellsComing : TellsNothing;
+    if (tells == TellsComing) {
         NSString *seconds = [NSString stringWithFormat:@"%.0fs", ceil(left)];
         if (![_left.text isEqualToString:seconds]) _left.text = seconds;
     }
     if (tells != _tells) [self tell:tells];
     if (tells) [self placeArrow:middle.x];
+    if (tells == TellsBoth) [self showParts];
 }
 
-- (void)tell:(BOOL)tells {
+// It goes where another length has it, rather than being there; and out of nothing, or into it.
+- (void)showMark:(BOOL)marked at:(CGPoint)middle {
+    const BOOL shown = _mark.alpha > 0.5, moves = fabs(_markAt - middle.x) > 0.3;
+    if (marked == shown && !(marked && moves)) return;
+    const BOOL jumps = marked != shown || fabs(_markAt - middle.x) > 6;
+    if (marked && !shown) _mark.center = middle, _mark.transform = SGRReduceMotion() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.2, 0.2);
+    if (marked) _markAt = middle.x;
+    void (^change)(void) = ^{
+        self->_mark.alpha = marked ? 1 : 0;
+        if (marked) self->_mark.center = middle, self->_mark.transform = CGAffineTransformIdentity;
+        else if (!SGRReduceMotion()) self->_mark.transform = CGAffineTransformMakeScale(0.2, 0.2);
+    };
+    if (jumps && self.window) SGRAnimate(SGRMotionLayout, change, nil);
+    else change();
+}
+
+// Each part's glyph, lit as the next song has it; half where that only lies over this one's.
+- (void)showParts {
+    for (int i = 0; i < kSGSingMixParts; i++) {
+        const CGFloat alpha = SGSingMashupIsNext(kOrder[i]) ? 1 : SGSingMashupLies(kOrder[i]) ? 0.65 : 0.28;
+        if (fabs(_glyphs[i].alpha - alpha) < 0.01) continue;
+        UIImageView *glyph = _glyphs[i];
+        const BOOL lit = alpha > glyph.alpha;
+        SGRAnimate(SGRMotionFade, ^{ glyph.alpha = alpha; }, nil);
+        if (!lit || SGRReduceMotion()) continue;
+        glyph.transform = CGAffineTransformMakeScale(1.35, 1.35);
+        SGRAnimate(SGRMotionPress, ^{ glyph.transform = CGAffineTransformIdentity; }, nil);
+    }
+}
+
+- (void)jump {
+    if (_tells == TellsComing && self.onJump) self.onJump();
+}
+
+- (void)stay:(UILongPressGestureRecognizer *)hold {
+    if (hold.state != UIGestureRecognizerStateBegan || !_tells || !self.onStay) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    self.onStay();
+}
+
+- (void)tell:(Tells)tells {
+    const BOOL was = _tells != TellsNothing;
     _tells = tells;
-    if (tells) [self layoutPill];
-    if (tells && !SGRReduceMotion()) _pill.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    if (tells) {
+        _says.text = tells == TellsBoth ? SGL(@"Mixing with") : SGL(@"Coming in");
+        _left.alpha = tells == TellsComing ? 1 : 0;
+        for (int i = 0; i < kSGSingMixParts; i++) _glyphs[i].hidden = tells != TellsBoth;
+        [self layoutPill];
+    }
+    if (tells && !was && !SGRReduceMotion()) _pill.transform = CGAffineTransformMakeScale(0.9, 0.9);
     SGRAnimateLayout(self, ^{
         self->_pill.transform = CGAffineTransformIdentity;
     }, nil);
@@ -178,12 +246,13 @@ static UIImageView *roundCover(void) {
 - (void)layoutPill {
     // Between the two times, under the mark as far as there is room.
     CGFloat side = 46, most = self.bounds.size.width - 2 * side, words = MAX([_name sizeThatFits:CGSizeMake(400, 30)].width, [_says sizeThatFits:CGSizeMake(400, 30)].width);
-    CGFloat width = MIN(most, MAX(150, ceil(words) + kPillCover + 60)), mark = [self xAt:_bar.mark];
+    const CGFloat glyphs = 4 * 19 + 14, right = _tells == TellsBoth ? glyphs : 38;
+    CGFloat width = MIN(most, MAX(150, ceil(words) + kPillCover + 22 + right)), mark = [self xAt:_bar.mark];
     CGFloat x = MAX(side, MIN(mark - width / 2, self.bounds.size.width - side - width));
     _pill.bounds = CGRectMake(0, 0, width, kPillHeight);
     _pill.center = CGPointMake(x + width / 2, kPillTop + kPillHeight / 2);
     SGRGlassCapsuleInside(_pill, &kPillKey, CGSizeMake(width, kPillHeight), NO);
-    CGFloat text = 8 + kPillCover + 9, right = 38;
+    CGFloat text = 8 + kPillCover + 9;
     BOOL mirrored = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
     void (^put)(UIView *, CGFloat, CGFloat, CGFloat, CGFloat) = ^(UIView *view, CGFloat from, CGFloat top, CGFloat wide, CGFloat high) {
         view.frame = CGRectMake(mirrored ? width - from - wide : from, top, wide, high);
@@ -191,9 +260,16 @@ static UIImageView *roundCover(void) {
     put(_cover, 8, (kPillHeight - kPillCover) / 2, kPillCover, kPillCover);
     put(_says, text, 7, width - text - right, 15);
     put(_name, text, 22, width - text - right, 19);
-    put(_left, width - right - 4, 0, right - 10, kPillHeight);
+    put(_left, width - 42, 0, 28, kPillHeight);
+    for (int i = 0; i < kSGSingMixParts; i++) {
+        CGAffineTransform was = _glyphs[i].transform;
+        _glyphs[i].transform = CGAffineTransformIdentity;
+        const CGFloat x = width - glyphs + 4 + 19 * i;
+        _glyphs[i].frame = CGRectMake(mirrored ? width - x - 16 : x, (kPillHeight - 16) / 2, 16, 16);
+        _glyphs[i].transform = was;
+    }
     _left.textAlignment = mirrored ? NSTextAlignmentLeft : NSTextAlignmentRight;
-    for (UIView *view in @[_cover, _says, _name, _left]) [_pill bringSubviewToFront:view];
+    for (UIView *view in @[_cover, _says, _name, _left, _glyphs[0], _glyphs[1], _glyphs[2], _glyphs[3]]) [_pill bringSubviewToFront:view];
 }
 
 - (void)layoutSubviews {
@@ -218,10 +294,12 @@ static UIImageView *roundCover(void) {
 #pragma mark - a finger on it
 
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (_tells && CGRectContainsPoint(CGRectInset(_pill.frame, -6, -4), point)) return YES;
     return point.y >= -8 && point.y <= kLineY + 24 && CGRectContainsPoint(CGRectInset(self.bounds, -8, -8), point);
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
+    if (recognizer == _tap) return !_tells || !CGRectContainsPoint(CGRectInset(_pill.frame, -6, -4), [_tap locationInView:self]);
     if (recognizer != _pan) return YES;
     CGPoint by = [_pan translationInView:self];
     return [self seeks] && fabs(by.x) > fabs(by.y);
@@ -260,6 +338,21 @@ static UIImageView *roundCover(void) {
     SGSingMashupSeek(_drag);
     [self showBar:_bar paused:NO];
     [self letGo];
+}
+
+- (NSArray<UIAccessibilityCustomAction *> *)accessibilityCustomActions {
+    if (!_tells) return nil;
+    __weak typeof(self) weakSelf = self;
+    UIAccessibilityCustomAction *(^action)(NSString *, void (^)(SGRStemBar *)) = ^(NSString *name, void (^does)(SGRStemBar *)) {
+        return [[UIAccessibilityCustomAction alloc] initWithName:name actionHandler:^BOOL(UIAccessibilityCustomAction *a) {
+            SGRStemBar *bar = weakSelf;
+            if (bar) does(bar);
+            return bar != nil;
+        }];
+    };
+    NSMutableArray *actions = [NSMutableArray arrayWithObject:action(SGL(@"Stay on this song"), ^(SGRStemBar *bar) { if (bar.onStay) bar.onStay(); })];
+    if (_tells == TellsComing) [actions insertObject:action(SGL(@"Go over with a transition"), ^(SGRStemBar *bar) { [bar jump]; }) atIndex:0];
+    return actions;
 }
 
 - (NSString *)accessibilityValue {
