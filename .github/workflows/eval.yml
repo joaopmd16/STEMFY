@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
+        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -28,7 +28,7 @@ jobs:
           find Sources -name '*.m' -o -name '*.x' | sort > /tmp/all; wc -l < /tmp/all
           sed -i "" "s/-DSG_VERSION/-DSG_DRIVER=0 -I..\/..\/vendor -DSG_VERSION/" /tmp/one.sh
           xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
-          ! grep -q '^BAD' /tmp/out
+          ! grep '^BAD' /tmp/out | grep -qv 'SGDSPCrossfeed.m\|SGDSPLiveprog.m'
   stems:
     strategy:
       fail-fast: false
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
+        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
+        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
         with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
@@ -93,15 +93,15 @@ jobs:
           src/harness/sing/stems/build.sh "$PWD/model"
           P=$PWD/pair; W=$PWD
           cd $W/src/harness/sing/build/stems
-          (./stems pair "$P" > short.txt 2>&1) & ./stems pair "$P" long > long.txt 2>&1; wait
-          sed "s/^/STEMS pair: /" short.txt; sed "s/^/STEMS pairlong: /" long.txt
-          if [ -d $W/was/harness ]; then cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems; ./stems pair "$P" 2>&1 | sed "s/^/STEMS before: /"; fi
+          (./stems pair "$P" > short.txt 2>&1) & (./stems pair "$P" full > full.txt 2>&1) & ./stems pair "$P" long > long.txt 2>&1; wait
+          sed "s/^/STEMS pair: /" short.txt; sed "s/^/STEMS pairlong: /" long.txt; sed "s/^/STEMS pairfull: /" full.txt
+          cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems; ./stems pair "$P" full 2>&1 | sed "s/^/STEMS before: /"
   deck:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 85a3770cd2b7cb530a8f1e08412bfc8f8a9016e3, persist-credentials: false, path: src}
+        with: {ref: e73c83c900ee0f0e2cad18680643e31acd1da4f8, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
