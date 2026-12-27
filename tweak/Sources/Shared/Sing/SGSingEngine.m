@@ -605,6 +605,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
             double bar = base->period * loadFloat(&engine->mashSnap), into = bar > 0 ? fmod(sooner - base->beat, bar) : 0;
             if (into < 0) into += bar;
             begins = bar <= 0 || into < 1 || into + frames > bar;
+            // The next song, gone into a bar sooner for its voice, takes over on the bar it is to, and not on the one before.
+            if (base->alone && sooner + frames < base->beat) begins = false;
         }
         if (begins) atomic_store_explicit(&engine->mashNow, now = wanted, memory_order_relaxed);
     }
