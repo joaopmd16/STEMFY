@@ -151,17 +151,20 @@ bool SGSingLowsFill(SGSingLows *lows) {
         if (cells[4 * k] >= 0.4f * lows->strong && sum > best) best = sum, struck = k;
     }
     const int longest = MAX(4, (int)floorf(0.95f / fmaxf(lows->cell, 0.01f)));
-    for (int turn = 0; struck >= 0 && turn < 4 * lows->bars; turn++) {
+    for (int turn = 0, seen = 0; struck >= 0 && turn < 16 * lows->bars; turn++) {
         int run = 0, ends = -1;
-        for (int k = 0; k <= 16 * lows->bars && ends < 0; k++) {
+        for (int k = seen; k <= 16 * lows->bars && ends < 0; k++) {
             if (k < 16 * lows->bars && lows->cells[k] < quiet) run++;
             else if (run > longest) ends = k;
             else run = 0;
         }
         if (ends < 0) break;
-        // The beat nearest to the middle of the rest that is all in it.
+        // The beat nearest to the middle of the rest that is all in it, or else the one that begins in it.
         const int begins = ends - run, first = (begins + 3) / 4, last = ends / 4 - 1, beat = MAX(first, MIN((int)lroundf((begins + run / 2.0f) / 4 - 0.5f), last));
-        if (first > last) break;
+        if (4 * beat >= ends || beat >= 4 * lows->bars) {
+            seen = ends;
+            continue;
+        }
         lows->from[beat] = (short)struck;
         memcpy(lows->cells + 4 * beat, cells + 4 * struck, 4 * sizeof(float));
         lows->filled = true;
@@ -253,9 +256,10 @@ bool SGSingBedHolds(SGSingBedPlan *plan, const SGSingLows *lows) {
     const bool follow = plan->does[kSGSingMashRest] == kSGSingSwaps || plan->does[kSGSingMashRest] == kSGSingLayers;
     if (turn >= 0) {
         // Where it is struck: the first sixteenth of that bar that is well over the one before it, or there from the bar's beginning on.
-        int struck = 0;
+        const int soonest = turn == plan->turns[kSGSingMashBass] / 4 ? 4 * (plan->turns[kSGSingMashBass] % 4) : 0;
+        int struck = soonest;
         while (struck < 15 && (cells[turn][struck] < 0.5f * least || (struck && cells[turn][struck] < 1.3f * cells[turn][struck - 1]))) struck++;
-        if (cells[turn][struck] < 0.5f * least) for (struck = 0; struck < 15 && cells[turn][struck] < 0.5f * least;) struck++;
+        if (cells[turn][struck] < 0.5f * least) for (struck = soonest; struck < 15 && cells[turn][struck] < 0.5f * least;) struck++;
         const int beat = 4 * turn + struck / 4, melody = MAX(plan->turns[kSGSingMashRest], 4 * turn + 4);
         int fades = plan->fades[kSGSingMashRest];
         while (fades > 4 && melody + fades > plan->glide) fades -= 4;

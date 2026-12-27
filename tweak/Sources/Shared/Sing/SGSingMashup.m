@@ -1657,8 +1657,10 @@ static void makeBed(int bars, int phase, BOOL soon) {
         if (fills && !holds) {
             // This song's own rests on the way: the next one's comes in as soon as the drums have, with no hole in it.
             plan.does[kSGSingMashBass] = kSGSingSwaps;
-            plan.fades[kSGSingMashDrums] = MIN(plan.fades[kSGSingMashDrums], 4);
-            plan.turns[kSGSingMashBass] = MIN(plan.turns[kSGSingMashBass], 4);
+            // Of a song told at half its beats, two of them are as long.
+            const int soon = plan.period > 0.7 * plan.rate ? 2 : 4;
+            plan.fades[kSGSingMashDrums] = MIN(plan.fades[kSGSingMashDrums], soon);
+            plan.turns[kSGSingMashBass] = MIN(plan.turns[kSGSingMashBass], soon);
         }
         const BOOL turns = SGSingBedHolds(&plan, &lows);
         SGLog(@"stems: the next song's low end is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without%s: %@", 100 * worst, gap, lows.filled ? ", and filled from its other bars" : "",
