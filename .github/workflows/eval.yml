@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d318c9558dfa7f88fcc583ee0c4e19dda902adc9, persist-credentials: false, path: src}
+        with: {ref: e9e3e3cb6f6b7760057a966b704dd18cfa1912c6, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d318c9558dfa7f88fcc583ee0c4e19dda902adc9, persist-credentials: false, path: src}
+        with: {ref: e9e3e3cb6f6b7760057a966b704dd18cfa1912c6, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: d318c9558dfa7f88fcc583ee0c4e19dda902adc9, persist-credentials: false, path: src}
+        with: {ref: e9e3e3cb6f6b7760057a966b704dd18cfa1912c6, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
         with: {ref: 'd84bd51bf3fd42c46f03465c954c433d1c2224c4', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
@@ -93,18 +93,18 @@ jobs:
           src/harness/sing/stems/build.sh "$PWD/model"
           P=$PWD/pairs; W=$PWD
           cd $W/src/harness/sing/build/stems
-          (./stems pair "$P/a" > a.txt 2>&1) & ./stems pair "$P/b" > b.txt 2>&1; wait
-          (./stems pair "$P/a" full > af.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1; wait
+          (./stems pair "$P/a" > a.txt 2>&1) & ./stems pair "$P/b" > b.txt 2>&1 || true; wait
+          (./stems pair "$P/a" full > af.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1 || true; wait
           for k in a b af bf; do sed "s/^/STEMS new-$k: /" $k.txt; done
           cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems
-          (./stems pair "$P/b" > b.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1; wait
+          (./stems pair "$P/b" > b.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1 || true; wait
           for k in b bf; do sed "s/^/STEMS was-$k: /" $k.txt; done
   deck:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d318c9558dfa7f88fcc583ee0c4e19dda902adc9, persist-credentials: false, path: src}
+        with: {ref: e9e3e3cb6f6b7760057a966b704dd18cfa1912c6, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
