@@ -1,4 +1,4 @@
-<h1 align="center">Vitrine</h1>
+<h1 align="center">Stemfy</h1>
 
 <p align="center">Spotify, in glass.</p>
 
@@ -28,6 +28,9 @@
 
 A no-jailbreak Theos tweak that rebuilds Spotify for iOS in Liquid Glass, injected into your own
 decrypted IPA and signed with your own certificate.
+
+Stemfy is a fork of [Vitrine](https://github.com/My-Name-Is-Jeff/vitrine): its look, without the ad blocking and the Premium spoof, and with a stem
+mode of its own that mixes one song into the next. What follows is Vitrine's own guide, and inside the app the mod still goes by that name.
 
 Vitrine is a fork of [spoti.pw](https://github.com/skopevoj/spoti.pw) by Vojtěch Škopek, taken from
 0.21.1 (commit `c790445`, 2026-09-23), the last version released under GPL-3.0, and modified since.
