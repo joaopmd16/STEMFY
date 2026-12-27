@@ -3,64 +3,12 @@ on: push
 permissions:
   contents: read
 jobs:
-  syntax:
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-15-intel]}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
-      - run: |
-          git clone -q --depth 1 https://github.com/theos/logos logos
-          git clone -q --depth 1 https://github.com/theos/headers theos-headers
-          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
-          mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
-          cd src/tweak
-          export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          cat > /tmp/one.sh <<'EOS'
-          f=$1; in=$f
-          case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { echo "BAD logos $f"; exit 0; };; esac
-          o=$(xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1) || { echo "$o" | grep -E 'error|warning' -A3 | head -50; echo "BAD $f"; }
-          EOS
-          sed -i '' 's/^          //' /tmp/one.sh
-          find Sources -name '*.m' -o -name '*.x' | sort > /tmp/all; wc -l < /tmp/all
-          sed -i "" "s/-DSG_VERSION/-DSG_DRIVER=0 -I..\/..\/vendor -DSG_VERSION/" /tmp/one.sh
-          xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
-          ! grep -q '^BAD' /tmp/out
-  stems:
-    strategy:
-      fail-fast: false
-      matrix: {os: [macos-26, macos-15]}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - uses: actions/cache@v4
-        id: m
-        with: {path: model, key: beat-1}
-      - if: steps.m.outputs.cache-hit != 'true'
-        run: |
-          python3 -m venv b; b/bin/pip install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch 2>&1 | tail -3
-          b/bin/python src/scripts/beat-model.py model/VitrineBeat.mlmodelc 2>&1 | grep "beat model"
-      - run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-          src/harness/sing/stems/build.sh "$PWD/model"
-          cd src/harness/sing/build/stems
-          one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
-          (one main) & (one groove) & one texture; wait
-          (one clean) & (one loud) & one modes; wait
-          cat main.txt groove.txt texture.txt clean.txt loud.txt modes.txt
   deck:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 8f553b3630308a286069ad1ac0122ddf6b997eed, persist-credentials: false, path: src}
+        with: {ref: 313d9d68223e4968076076df1406b3bd16312311, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
