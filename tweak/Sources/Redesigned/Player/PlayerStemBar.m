@@ -167,7 +167,7 @@ static UIImageView *roundCover(void) {
 
     double left = bar.mark - bar.at;
     const SGSingStemPhase phase = SGSingMashupPhase();
-    const BOOL both = phase == SGSingStemCrossing || (phase == SGSingStemOver && !SGSingMashupByHand());
+    const BOOL both = phase == SGSingStemCrossing || (phase == SGSingStemOver && !SGSingMashupByHand()) || (phase == SGSingStemMixed && SGSingMashupGoingTo());
     Tells tells = !marked || paused || _drag >= 0 ? TellsNothing : both ? TellsBoth : phase == SGSingStemAlone && left > 0 && left <= kTold ? TellsComing : TellsNothing;
     if (tells == TellsComing) {
         NSString *seconds = [NSString stringWithFormat:@"%.0fs", ceil(left)];

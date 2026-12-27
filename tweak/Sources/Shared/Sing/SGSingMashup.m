@@ -260,6 +260,8 @@ static double loudness(const float *values, uint64_t count) {
     return count ? sqrt(sum / count) : 0;
 }
 
+static double sg_leastShare = 1;   // main thread: the least of what is heard that was the old song's, on this way over
+
 static void tell(void) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGSingMashupDidChangeNotification object:nil];
 }
@@ -296,6 +298,7 @@ static void say(double progress, BOOL failed) {
     onMain(^{
         sg_state = progress >= 1 || phase != SGSingStemAlone ? SGSingMashupOn : SGSingMashupGathering;
         sg_phase = phase;
+        if (phase == SGSingStemAlone) sg_leastShare = 1;
         sg_progress = progress;
         sg_failed = failed;
         sg_parts = mask;
@@ -1205,8 +1208,9 @@ static void meet(void) {
         // any more, as it would be shifted twice.
         const BOOL slides = sg_bedPlan.slides;
         SGSingEngineSetKey(sg_engine, slides ? (float)sg_bedPlan.shift : 0, fmax(8, fmin(10 * fabs(sg_bedPlan.shift), 22)));
-        SGSingEngineSetMashFade(sg_engine, kSGSingMashVocals, slides ? 0.25 : bar / sg_rate);
-        SGSingEngineSetMashFade(sg_engine, kSGSingMashRest, slides ? 0.1 : bar / sg_rate);
+        // Soon, as the bar on the screen is at its end there and the new song's begins with it.
+        SGSingEngineSetMashFade(sg_engine, kSGSingMashVocals, slides ? 0.25 : fmin(0.5, bar / sg_rate));
+        SGSingEngineSetMashFade(sg_engine, kSGSingMashRest, slides ? 0.1 : fmin(0.4, bar / sg_rate));
         SGSingEngineSetMashFade(sg_engine, kSGSingMashDrums, 0.018);
         SGSingEngineSetMashFade(sg_engine, kSGSingMashBass, 0.018);
         setMask(0, 4);
@@ -1461,6 +1465,11 @@ static SGSingLoop *loopMade(SGSingClip *clip, Making making) {
             const float *const from[2] = {in, in + clipFrames};
             float *const to[2] = {room, room + count}, *other = room + 2 * count;
             for (int c = 0; c < 2; c++) for (uint64_t i = 0; i < clipFrames; i++) in[(uint64_t)c * clipFrames + i] = clip->parts[p][c][i] * (1.0f / kSGSingLoopScale);
+            if (p == kSGSingMashBass) {
+                SGSingLows lows;
+                SGSingLowsOf(clip, making.first, making.own, &lows);
+                if (SGSingLowsFill(&lows)) SGSingLowsLay(&lows, clip, making.first, making.own, (float *const[2]){in, in + clipFrames});
+            }
             SGSingMap source = ^double(double frame) { return begins + (frame - (double)lead) * pace; };
             SGSingMap output = ^double(double frame) { return (frame - begins) / pace + (double)lead; };
             if (!(p == kSGSingMashDrums ? SGSingStretchDrums(from, clipFrames, source, output, to, count, kSGSingRate) : SGSingStretchMelody(from, clipFrames, source, making.shift, to, count, kSGSingRate))) failed = true;
@@ -1582,6 +1591,42 @@ static void planParts(SGSingBedPlan *plan, SGSingClip *clip) {
           SGSingActionText(recipe.does[2]), SGSingActionText(recipe.does[3]), recipe.score, recipe.full, hours, 100 * other[1].tonal, other[1].density);
 }
 
+// Whether the song that plays has a low end in every bar that is separated ahead: its bass can only be left on where it does, as one that rests
+// there would leave the way over with none.
+static BOOL songHolds(float low) {
+    static SGSingLows lows;
+    static float room[8][8192];
+    const SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
+    if (!sg_apart || !sg_song.known || at.generation != sg_song.generation || sg_song.period < 1) return NO;
+    const double bar = 4 * sg_song.period, first = sg_song.beat + ceil(((double)MAX(at.base, at.played) - sg_song.beat) / bar) * bar;
+    const int bars = (int)MIN((double)kSGSingLowBars, floor(((double)at.ready - first) / bar));
+    if (bars < 2) return NO;
+    float *song[2] = {room[0], room[1]}, *parts[3][2] = {{room[2], room[3]}, {room[4], room[5]}, {room[6], room[7]}};
+    memset(&lows, 0, sizeof lows);
+    lows.bars = bars;
+    const float by = (float)(1 - exp(-2 * M_PI * 150 / sg_rate));
+    float a = 0, b = 0;
+    const uint64_t to = (uint64_t)(first + bars * bar);
+    for (uint64_t from = (uint64_t)first; from < to;) {
+        const uint64_t count = MIN(to - from, 8192);
+        if (!SGSingEngineCopy(sg_engine, at.generation, from, count, song, parts, 3)) return NO;
+        for (uint64_t i = 0; i < count; i++) {
+            a += (parts[1][0][i] + parts[2][0][i] - a) * by, b += (a - b) * by;
+            const int cell = (int)(((double)(from + i) - first) * 16 / bar);
+            if (cell < 16 * bars) lows.cells[cell] += b * b;
+        }
+        from += count;
+    }
+    float loud[kSGSingLowBars] = {0};
+    for (int k = 0; k < 16 * bars; k++) lows.cells[k] = sqrtf(lows.cells[k] / (float)(bar / 16)), loud[k / 16] += lows.cells[k] * lows.cells[k] / 16;
+    for (int k = 0; k < bars; k++) lows.strong = fmaxf(lows.strong, sqrtf(loud[k]));
+    int gap;
+    const float worst = SGSingLowsWorst(&lows, 0, bars, &gap);
+    const BOOL holds = SGSingLowsWhole(worst, gap) && lows.strong * SGSingEngineTrim(sg_engine) >= 0.5f * low;
+    SGLog(@"stems: this song's low end in the %d bars ahead is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without: %@", bars, 100 * worst, gap, holds ? @"its bass can stay" : @"its bass is not one to stay");
+    return holds;
+}
+
 // The way over that many bars long, made and kept until it begins. `phase`, the beat of the loop it goes on from where that is heard
 // already; -1 where it is not.
 static void makeBed(int bars, int phase, BOOL soon) {
@@ -1600,14 +1645,21 @@ static void makeBed(int bars, int phase, BOOL soon) {
     const NSInteger speed = setting(SGKeyStemFade);
     planParts(&plan, clip);
     SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0], kShare[speed < 0 || speed > 4 ? 0 : speed]);
-    if (clip.apart && sg_apart && !plan.on && plan.does[kSGSingMashBass] == kSGSingSwaps) {
+    if (clip.apart && sg_apart && !plan.on && plan.does[kSGSingMashBass] != kSGSingLeaves) {
         SGSingLows lows;
         SGSingLowsOf(clip, plan.first, plan.own, &lows);
         int gap;
         const float worst = SGSingLowsWorst(&lows, plan.bar, plan.bars, &gap);
+        const BOOL fills = SGSingLowsFill(&lows), holds = songHolds(plan.low);
+        if (fills && !holds) {
+            // This song's own rests on the way: the next one's comes in as soon as the drums have, with no hole in it.
+            plan.does[kSGSingMashBass] = kSGSingSwaps;
+            plan.fades[kSGSingMashDrums] = MIN(plan.fades[kSGSingMashDrums], 4);
+            plan.turns[kSGSingMashBass] = MIN(plan.turns[kSGSingMashBass], 4);
+        }
         const BOOL turns = SGSingBedHolds(&plan, &lows);
-        SGLog(@"stems: the next song's low end is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without: %@", 100 * worst, gap,
-              turns ? [NSString stringWithFormat:@"its bass comes in on beat %d, and this one's goes %.2f of a beat later", plan.turns[kSGSingMashBass], plan.hands] : @"this song's bass stays to the end");
+        SGLog(@"stems: the next song's low end is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without%s: %@", 100 * worst, gap, lows.filled ? ", and filled from its other bars" : "",
+              turns && plan.does[kSGSingMashBass] == kSGSingSwaps ? [NSString stringWithFormat:@"its bass comes in on beat %d, and this one's goes %.2f of a beat later", plan.turns[kSGSingMashBass], plan.hands] : @"this song's bass stays to the end");
     }
     sg_bedMaking = YES;
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
@@ -2634,6 +2686,8 @@ double SGSingMashupShare(void) {
         sum += kOf[p] * (1 - other);
     }
     const double fader = SGSingMashupFader();
+    // On the way over a song only ever becomes less of what is heard, whatever is counted as the one comes in for the other.
+    if (sg_going && fader == 0 && !sg_byHand) return sg_leastShare = fmin(sg_leastShare, sum);
     return fader < 0 ? sum + (1 - sum) * -fader : sum * (1 - fader);
 }
 

@@ -13,7 +13,7 @@
 // this song keeps its melody, or its bass, to the end; `loud`, a next song four times as loud as this one; `modes`, another length chosen, and
 // the song told to stay, as it plays.
 // `holes`, a next song whose bass is there in only some of its bars, for the low end to be there all the way over to it: this song's stays until
-// the next one's is struck for good, or to the end. `pair <folder>`, the same with two real songs, told apart in advance: for each, <k>.mix, .v,
+// the next one's is struck for good, or to the end; and with `both`, this song's rests as well, and is not one to stay. `pair <folder>`, the same with two real songs, told apart in advance: for each, <k>.mix, .v,
 // .d and .b, floats at 44.1 kHz, mono, some minutes of it (nothing of theirs is in the repository), `long` after it for the balanced length, and `full` for all parts to take over.
 //     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|hands|clean|groove|texture|loud|modes] [file.wav]
 #import <Foundation/Foundation.h>
@@ -50,7 +50,7 @@ BOOL SGStagePartsApart(void) { return YES; }
 typedef struct { double bpm, first, tone; } Song;
 static const Song kSongs[3] = {{120, 0.31, 1000}, {126.5, 1.24, 2000}, {98, 0.12, 3000}};
 static float *sg_sound[3];
-static bool sg_holes, sg_pair, sg_full;
+static bool sg_holes, sg_pair, sg_full, sg_both;
 static float *sg_parts[3][3];   // the voice, the drums and the bass of a song that is not told apart by fixed shares
 static const long kLong = 200L * kRate;
 
@@ -711,10 +711,10 @@ static int recipes(void) {
 
 // The low end over the way over, against that of the song alone before it: the quietest bar, and the longest hole. And the highest peak of all.
 static int lowEnds(void) {
-    const double from = sg_overFrom, to = sg_joined[1], bar = 1.6;
+    const double from = sg_overFrom + (sg_both || sg_pair ? 2.4 : 0), to = sg_joined[1], bar = 1.6;
     double sum = 0, worst = INFINITY, at = 0, hole = 0, run = 0, holeAt = 0, top = 0;
     int count = 0;
-    for (double t = from - 12; t < from; t += 0.1) sum += pow(10, lowEnd(t, 0.1) / 10), count++;
+    for (double t = sg_overFrom - 12; t < sg_overFrom; t += 0.1) sum += pow(10, lowEnd(t, 0.1) / 10), count++;
     const double usual = 10 * log10(sum / count);
     for (double t = from; t + bar <= to; t += 0.1) {
         const double here = lowEnd(t, bar);
@@ -724,6 +724,11 @@ static int lowEnds(void) {
         run = lowEnd(t, 0.05) < usual - 18 ? run + 0.05 : 0;
         if (run > hole) hole = run, holeAt = t;
     }
+    // The blow as the next song comes in: the loudest half second of the low end in the two bars after it, against that of the way over's second half.
+    double blow = -99, held = -99;
+    for (double t = to - 0.2; t < to + 4; t += 0.05) blow = fmax(blow, lowEnd(t, 0.5));
+    for (double t = (from + to) / 2; t < to - 1; t += 0.05) held = fmax(held, lowEnd(t, 0.5));
+    printf("the low end is %+.1f dB louder at its loudest as the next song comes in than on the way there\n", blow - held);
     for (long i = kRate; i < (kSeconds - 1L) * kRate; i++) top = fmax(top, fabsf(sg_out[i]));
     for (double t = from - 6; t < to + 9; t += 0.5) {
         double all = 0, peak = 0;
@@ -732,7 +737,7 @@ static int lowEnds(void) {
     }
     printf("the way over was from %.1f to %.1f s; the low end was %.1f dB before it, %.1f in its quietest %.1f s (at %+.1f), and gone for %.2f s at the most (to %+.1f); the highest peak is %.3f\n", from, to, usual, worst, bar, at - from, hole, holeAt - from, top);
     // As long as the length asked for is, whatever tempo the song was told to have on the way.
-    return (from < 5 || to < from + 8 || to - from > (sg_cross == 1 ? 21 : 56)) + (worst < usual - 9) + (hole > 1.3) + (top >= 0.95);
+    return (from < 5 || to < from + 8 || to - from > (sg_cross == 1 ? 21 : 56)) + (worst < usual - 9) + (hole > 1.3) + (top >= 0.85) + (blow - held > 7);
 }
 
 // How loud a stretch is, in dB.
@@ -779,6 +784,7 @@ int main(int argc, char **argv) {
         const char *folder = NULL;
         for (int i = 1; i < argc; i++) {
             sg_holes |= !strcmp(argv[i], "holes");
+            sg_both |= !strcmp(argv[i], "both");
             if (!strcmp(argv[i], "pair") && i + 1 < argc) sg_pair = true, folder = argv[i + 1];
             if (!strcmp(argv[i], "long")) sg_cross = 0;
             sg_full |= !strcmp(argv[i], "full");
@@ -790,7 +796,7 @@ int main(int argc, char **argv) {
         if (sg_clean) sg_key = 0;
         if (!worse && !sg_clean) bad += stretches() + beds() + keys() + drops() + windows() + recipes();
         for (int s = 0; s < 3; s++) sg_clean ? makeClean(s) : make(s);
-        if (sg_holes) makeParts(0, (int[8]){1, 1, 1, 1, 1, 1, 1, 1}), makeParts(1, (int[8]){0, 0, 0, 1, 0, 1, 0, 0});
+        if (sg_holes) makeParts(0, sg_both ? (int[8]){1, 0, 0, 1, 0, 0, 0, 1} : (int[8]){1, 1, 1, 1, 1, 1, 1, 1}), makeParts(1, (int[8]){0, 0, 0, 1, 0, 1, 0, 0});
         static const char *const kNames[] = {"v", "d", "b"};
         for (int s = 0; s < 2 && sg_pair; s++) {
             sg_sound[s] = readAll(folder, s, "mix");

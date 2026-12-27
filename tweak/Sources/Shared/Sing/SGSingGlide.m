@@ -14,7 +14,8 @@ static int64_t sg_keyIn;   // frames until a key that is new all at once is take
 // shifted one, or two of them, go past that. What still comes near is turned down for that moment, from kLook frames before it on, and up again
 // within a fifth of a second, rather than cut off by the output, which is heard as a crackle.
 enum { kLook = 128 };
-static const float kMost = 0.89f, kRoom = 0.88f;
+// To four fifths of it and no more: what is made of the sound after this, for a recording or a Bluetooth speaker, goes over its peaks by a tenth.
+static const float kMost = 0.80f, kRoom = 0.84f;
 static float sg_room = 1;
 static struct { float held[2][kLook], gain, to, step; int at, stays; } sg_limit = {.gain = 1, .to = 1};
 
