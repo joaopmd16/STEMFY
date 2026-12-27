@@ -35,6 +35,7 @@ void SGSingSheetAdd(SGSingSheet *sheet, const float *const parts[kSGSingSheetPar
 typedef struct {
     bool heard;            // it is there at all
     double loud;           // RMS
+    double strong;         // the same while it sounds: a bass struck twice a bar is as loud then as one that is held
     double share[3];       // of its power, what lies low, in the middle and at the top
     double density;        // strikes in a bar
     double full;           // 0 to 1: how little room it leaves, struck often or held

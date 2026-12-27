@@ -28,7 +28,24 @@ typedef struct {
     float evens[kSGSingMashParts];   // by how much each part is louder than in its song, for the same part of the song that plays to be followed by one like it; 0 for as it is
     bool slides;              // that song comes in in this key too and goes back to its own by itself (SGSingEngineSetKey), so what follows is in it as well
     float gain;               // the loop's, to be as loud as the song that plays
+    float low;                // how loud the low end of the song that plays is, its drums' and its bass's
+    float hands;              // beats this song's bass goes on for after the turn of the next one's: to where that is struck, and a moment over it
 } SGSingBedPlan;
+
+// How loud the low end of a clip's drums and bass is, sixteenth for sixteenth from its first bar on: a loud stretch can have bars without
+// any, which its average does not tell.
+enum { kSGSingLowBars = 32 };
+typedef struct {
+    float cells[16 * kSGSingLowBars];
+    int bars;
+    float strong;             // of the bars that have the most of it
+} SGSingLows;
+void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows);
+// Of `count` bars from `bar` on, how loud it is in the one that has the least, against `strong`; and the most sixteenths on end without, round
+// and round.
+float SGSingLowsWorst(const SGSingLows *lows, int bar, int count, int *gap);
+// Whether that is a low end all the way.
+static inline bool SGSingLowsWhole(float worst, int gap) { return worst >= 0.4f && gap <= 10; }
 
 // The next song's own of the parts this one keeps, for where that one's run out before their end: from `from` on, and only what the bed
 // itself has not of them.
@@ -38,6 +55,9 @@ static inline bool SGSingBedStays(SGSingAction does) { return does == kSGSingLay
 // Where each part has its turn in a way of that many bars, and what it takes of the quarter it has: half of that is `share` 0.5, and four bars
 // the most. `apart`, whether its drums and bass are told apart.
 void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share);
+// The next song's bass has its turn where that is struck, in the first bar from which on there is a low end to the end of the way, and its
+// melody after it. With no such bar this song's bass stays to the end. After SGSingBedTurns. False where that is so.
+bool SGSingBedHolds(SGSingBedPlan *plan, const SGSingLows *lows);
 // The frames from the beginning of it to a beat, at the plan's rate; and the same beats of the song that plays to those frames.
 double SGSingBedPlace(const SGSingBedPlan *plan, double beat);
 double SGSingBedBeat(const SGSingBedPlan *plan, double frames);

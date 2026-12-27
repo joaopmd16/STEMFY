@@ -10,10 +10,12 @@ static struct { SGSingEngine *engine; SGSingPull pull; void *context; } sg_pulls
 static float sg_rate = 1, sg_key;
 static int64_t sg_keyIn;   // frames until a key that is new all at once is taken up: what is in the unit still is of before
 
-// A stretched or shifted song goes past full scale where it was close to that, and the output cuts off what does, which is heard as a
-// crackle. It is turned down for that moment instead, from kLook frames before it on, and up again within a fifth of a second.
+// In the stem mode all of it is a little under full scale, one song alone as well: most are mastered to the very top of it, and a stretched or
+// shifted one, or two of them, go past that. What still comes near is turned down for that moment, from kLook frames before it on, and up again
+// within a fifth of a second, rather than cut off by the output, which is heard as a crackle.
 enum { kLook = 128 };
-static const float kMost = 0.98f;
+static const float kMost = 0.89f, kRoom = 0.88f;
+static float sg_room = 1;
 static struct { float held[2][kLook], gain, to, step; int at, stays; } sg_limit = {.gain = 1, .to = 1};
 
 static void limit(float *left, float *right, UInt32 frames, float rate) {
@@ -36,9 +38,20 @@ static void limit(float *left, float *right, UInt32 frames, float rate) {
         limit->held[0][limit->at] = left[i];
         limit->held[1][limit->at] = right[i];
         limit->at = (limit->at + 1) % kLook;
-        left[i] = fmaxf(-1, fminf(l * limit->gain, 1));
-        right[i] = fmaxf(-1, fminf(r * limit->gain, 1));
+        left[i] = fmaxf(-kMost, fminf(l * limit->gain, kMost));
+        right[i] = fmaxf(-kMost, fminf(r * limit->gain, kMost));
     }
+}
+
+// The last thing done to the sound: nothing at all once the mode is off and its room is given back.
+static void finish(bool on, float *left, float *right, UInt32 frames, float rate) {
+    if (!on && sg_room >= 1) return;
+    const float to = on ? kRoom : 1, by = (1 - kRoom) / (0.6f * rate);
+    for (UInt32 i = 0; i < frames; i++) {
+        sg_room += fmaxf(-by, fminf(to - sg_room, by));
+        left[i] *= sg_room, right[i] *= sg_room;
+    }
+    if (on) limit(left, right, frames, rate);
 }
 
 static OSStatus source(void *context, UInt32 frames, AudioBufferList *data) {
@@ -74,7 +87,9 @@ void SGSingGlideOn(SGSingEngine *engine, BOOL on) {
 OSStatus SGSingGlideRender(SGSingEngine *engine, UInt32 frames, AudioBufferList *data, SGSingPull pull, void *context) {
     SGTimePitch *unit = atomic_load_explicit(&sg_on, memory_order_acquire) ? atomic_load(&sg_unit) : NULL;
     if (!unit || frames > kSGTimePitchMaxFrames || SGTimePitchSampleRate(unit) != SGSingEngineRate(engine)) {
-        return SGSingEngineRender(engine, frames, data->mBuffers[0].mData, data->mBuffers[1].mData, pull, context);
+        OSStatus plain = SGSingEngineRender(engine, frames, data->mBuffers[0].mData, data->mBuffers[1].mData, pull, context);
+        if (plain == noErr) finish(unit != NULL, data->mBuffers[0].mData, data->mBuffers[1].mData, frames, (float)SGSingEngineRate(engine));
+        return plain;
     }
     float rate = SGSingEnginePace(engine);
     if (rate != sg_rate) SGTimePitchSetRate(unit, sg_rate = rate);
@@ -92,6 +107,6 @@ OSStatus SGSingGlideRender(SGSingEngine *engine, UInt32 frames, AudioBufferList 
     sg_pulls.engine = engine, sg_pulls.pull = pull, sg_pulls.context = context;
     OSStatus status = SGTimePitchRender(unit, frames, data);
     sg_pulls.engine = NULL;
-    if (status == noErr) limit(data->mBuffers[0].mData, data->mBuffers[1].mData, frames, (float)SGTimePitchSampleRate(unit));
+    if (status == noErr) finish(true, data->mBuffers[0].mData, data->mBuffers[1].mData, frames, (float)SGTimePitchSampleRate(unit));
     return status;
 }

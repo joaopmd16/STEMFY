@@ -58,7 +58,7 @@ void SGSingStemFactsOf(const SGSingSheet *sheet, int part, double beat, double p
     const SGSingPartHeard *heard = &sheet->parts[part];
     const double all = heard->power[0] + heard->power[1] + heard->power[2];
     if (sheet->weight <= 0 || all <= 0) return;
-    facts->loud = sqrt(all / sheet->weight);
+    facts->loud = facts->strong = sqrt(all / sheet->weight);
     for (int b = 0; b < 3; b++) facts->share[b] = heard->power[b] / all;
     facts->heard = facts->loud > 0.004;
     SGSingTonesNotes(&heard->tones, facts->notes);
@@ -89,6 +89,7 @@ void SGSingStemFactsOf(const SGSingSheet *sheet, int part, double beat, double p
     }
     for (int i = 0; i < 16; i++) size += facts->hits[i] * facts->hits[i];
     for (int i = 0; i < 16 && size > 0; i++) facts->hits[i] /= (float)sqrt(size);
+    if (part != D) facts->strong = facts->loud / sqrt(fmax(0.12, fmin(sounds / (double)kept, 1)));
     facts->density = strikes * (bar / rate) / seconds;
     facts->full = held(0.6 * facts->density / 12 + 0.4 * sounds / (double)kept);
 }

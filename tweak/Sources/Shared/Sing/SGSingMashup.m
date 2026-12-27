@@ -211,7 +211,7 @@ static double sg_stays;                                 // seconds this song's s
 static BOOL sg_staysOn;                                 // and with no stretch to be longer, to its end
 // The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
 // over is made.
-static struct { BOOL known, song, clip, outline; NSInteger how; int looks; SGSingWindow window; } sg_window;
+static struct { BOOL known, song, clip, outline; NSInteger how; int looks; double period; SGSingWindow window; } sg_window;
 static NSString *sg_windowFor;
 static double sg_startAt, sg_leads;                     // and how much sooner than there, a bar for its voice, 0 for none
 static CFAbsoluteTime sg_soughtAt;
@@ -741,12 +741,26 @@ static SGSingWindow windowNow(NSInteger how) {
     const BOOL clip = clipOf(next).heard, outline = sg_outlines[sg_uri ?: @""] != nil, another = next != sg_windowFor && ![next isEqualToString:sg_windowFor];
     const BOOL same = sg_window.known && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
     const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
+    if (made && !same && !sg_auto && sg_now == SGSingStemAlone && sg_song.known && sg_window.period > 0) {
+        // Told to go at half the beats, or twice, or in threes, since it was made: as long as it was in seconds, not in bars.
+        const double times = sg_window.period / sg_song.period;
+        if (times > 1.2 || times < 0.83) {
+            SGSingWindow *window = &sg_window.window;
+            window->shared = MAX(2, (int)lround(window->shared * times)), window->alone = MAX(2, (int)lround(window->alone * times)), window->phrase = MAX(2, (int)lround(window->phrase * times));
+            // In whole pairs of bars: a way over has quarters.
+            window->shared = MAX(4, window->shared / 2 * 2);
+            SGLog(@"stems: the beat is told %.2f times as fast now, so the two share %d bars", times, window->shared);
+            sg_bed = nil;
+        }
+        sg_window.period = sg_song.period;
+    }
     if (same || made) return sg_window.window;
     const SGSingPair pair = pairNow();
     const SGSingWindow was = sg_window.window, now = SGSingWindowOf((int)how, pair, kLeastWay + (stretched(how) && setting(SGKeyStemStart) == 0 ? fmin(240 / (pair.bpm > 0 ? pair.bpm : 120), kMostLead) : 0));
     const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
     sg_window.known = YES, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
     sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
+    sg_window.period = sg_song.known ? sg_song.period : 0;
     sg_windowFor = next;
     if (news) {
         sg_shown.known = NO;
@@ -1394,20 +1408,37 @@ static Making makingOf(SGSingClip *clip) {
     double bar = 4 * making.own;
     making.first = fmod(clip->pulse.beat + turnOf(clip, making.own) * making.own, bar);
     int all = (int)floor(((double)clip->frames - making.first) / bar), bars = all >= 8 ? 8 : all >= 4 ? 4 : all >= 2 ? 2 : 0;
-    double most = -1;
-    for (int k = 0; bars && k + bars <= all; k++) {
-        double loud = 0;
-        for (uint64_t i = (uint64_t)(making.first + k * bar), end = (uint64_t)(making.first + (k + bars) * bar); i < end; i += 32) {
-            loud += abs(clip->parts[kSGSingMashDrums][0][i]) + abs(clip->parts[kSGSingMashBass][0][i]) + abs(clip->parts[kSGSingMashRest][0][i]) / 2;
+    // By the bar that has the least of a low end, not by how loud they all are: eight loud ones can have two without any. Four that all have it
+    // rather than eight that do not.
+    SGSingLows lows;
+    SGSingLowsOf(clip, making.first, making.own, &lows);
+    double loudest = 1, louds[kSGSingLowBars] = {0};
+    for (int k = 0; k < MIN(all, kSGSingLowBars); k++) {
+        for (uint64_t i = (uint64_t)(making.first + k * bar), end = (uint64_t)(making.first + (k + 1) * bar); i < end; i += 32) {
+            louds[k] += abs(clip->parts[kSGSingMashDrums][0][i]) + abs(clip->parts[kSGSingMashBass][0][i]) + abs(clip->parts[kSGSingMashRest][0][i]) / 2;
         }
-        if (loud > most) most = loud, making.bar = k;
+        loudest = fmax(loudest, louds[k]);
+    }
+    BOOL whole = NO;
+    for (int count = bars; count && !whole && count >= MIN(bars, 4); count /= 2) {
+        double most = -1;
+        for (int k = 0; k + count <= MIN(all, kSGSingLowBars); k++) {
+            int gap;
+            const float worst = SGSingLowsWorst(&lows, k, count, &gap);
+            const BOOL has = SGSingLowsWhole(worst, gap);
+            double loud = 0;
+            for (int j = 0; j < count; j++) loud += louds[k + j] / count / loudest;
+            const double score = fmin(worst, 0.8) - 0.02 * MAX(0, gap - 6) + 0.6 * loud;
+            if ((whole && !has) || (count < bars && !has) || (whole == has && score <= most)) continue;
+            most = score, whole = has, making.bar = k, bars = count;
+        }
     }
     making.bars = bars;
     making.shift = shiftOf(clip);
-    // As loud under this voice as under its own, song for song, and a little over: a beat is felt before it is heard. By the music
+    // As loud under this voice as under its own, song for song. By the music
     // alone, a quiet stretch of this song made it a whisper.
     double song = SGSingLoudness(sg_whole, sg_song.heard, sg_rate) * SGSingEngineTrim(sg_engine);
-    making.gain = clip.loud > 0 && song > 0 ? (float)fmax(kLeastEnters, fmin(1.1 * song / clip.loud, kMostEnters)) : 1;
+    making.gain = clip.loud > 0 && song > 0 ? (float)fmax(kLeastEnters, fmin(song / clip.loud, kMostEnters)) : 1;
     return making;
 }
 
@@ -1523,6 +1554,7 @@ static double loudOver(SGSingClip *clip, int part, double hertz) {
 static void planParts(SGSingBedPlan *plan, SGSingClip *clip) {
     memset(plan->does, 0, sizeof plan->does);
     memset(plan->evens, 0, sizeof plan->evens);
+    plan->low = 0;
     if (plan->on || !sg_apart || !clip.apart || !clip->sheet || !sg_sheet || sg_sheet->hops < 400) return;
     static SGSingStemFacts mine[kSGSingSheetParts], other[kSGSingSheetParts];
     float notes[12];
@@ -1537,9 +1569,11 @@ static void planParts(SGSingBedPlan *plan, SGSingClip *clip) {
     // Fourteen decibels or so under all of this song's music, whatever is left of it.
     static const double kUnder[kSGSingMashParts] = {0, 0.2, 0.16, 0.25}, kOver[kSGSingMashParts] = {0, 6000, 350, 800};
     const double trim = SGSingEngineTrim(sg_engine), music = trim * sqrt(mine[1].loud * mine[1].loud + mine[2].loud * mine[2].loud + mine[3].loud * mine[3].loud);
+    plan->low = (float)(trim * sqrt(mine[1].share[0] * mine[1].loud * mine[1].loud + mine[2].share[0] * mine[2].loud * mine[2].loud));
     for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) {
         plan->does[p] = recipe.does[p];
-        if (mine[p].heard && other[p].heard) plan->evens[p] = (float)fmax(0.75, fmin(sqrt(trim * mine[p].loud / (other[p].loud * plan->gain)), 1.3));
+        // Each as loud as the one it takes the place of while the two sound, near enough: a sparse bass is not turned up for its rests.
+        if (mine[p].heard && other[p].heard) plan->evens[p] = (float)fmax(0.5, fmin(pow(trim * mine[p].strong / (other[p].strong * plan->gain), 0.85), 1.25));
         if (plan->does[p] != kSGSingLayers) continue;
         const double left = loudOver(clip, p, kOver[p]) * plan->gain * (plan->evens[p] > 0 ? plan->evens[p] : 1);
         plan->layer[p] = left > 1e-5 ? (float)fmax(0.1, fmin(kUnder[p] * music / left, 2.5)) : 0;
@@ -1566,6 +1600,15 @@ static void makeBed(int bars, int phase, BOOL soon) {
     const NSInteger speed = setting(SGKeyStemFade);
     planParts(&plan, clip);
     SGSingBedTurns(&plan, bars, clip.apart && from->base.loop[kSGSingMashDrums][0], kShare[speed < 0 || speed > 4 ? 0 : speed]);
+    if (clip.apart && sg_apart && !plan.on && plan.does[kSGSingMashBass] == kSGSingSwaps) {
+        SGSingLows lows;
+        SGSingLowsOf(clip, plan.first, plan.own, &lows);
+        int gap;
+        const float worst = SGSingLowsWorst(&lows, plan.bar, plan.bars, &gap);
+        const BOOL turns = SGSingBedHolds(&plan, &lows);
+        SGLog(@"stems: the next song's low end is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without: %@", 100 * worst, gap,
+              turns ? [NSString stringWithFormat:@"its bass comes in on beat %d, and this one's goes %.2f of a beat later", plan.turns[kSGSingMashBass], plan.hands] : @"this song's bass stays to the end");
+    }
     sg_bedMaking = YES;
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     // With seconds to go it is made without a hurry, off the cores the sound is rendered on.
@@ -1574,7 +1617,7 @@ static void makeBed(int bars, int phase, BOOL soon) {
         BOOL made = SGSingBedMake(clip, &from->base, &plan, &bed->base, &bed->spare);
         dispatch_async(sg_queue, ^{
             sg_bedMaking = NO;
-            if (!sg_engine || from != sg_underLoop) return;
+            if (!sg_engine || from != sg_underLoop || (sg_song.known && fabs(plan.period / sg_song.period - 1) > 0.006)) return;
             if (!made) {
                 SGLog(@"stems: no memory for the way to the next song");
                 clip.failed = YES, clip.heard = NO;
@@ -1719,9 +1762,15 @@ static void makeRide(SGSingEnginePlace at) {
             memset(piece, 0, 2 * (size_t)made * sizeof(float));
             const float *const of[2] = {part[0], part[1]};
             rides = p == kSGSingMashDrums ? SGSingStretchDrums(of, frames, source, output, bent, made, plan.rate) : SGSingStretchMelody(of, frames, source, 0, bent, made, plan.rate);
+            // A part that is hardly there in the last beats is not taken down in them as well.
+            SGSingBedPlan last = plan;
+            const uint64_t ends = (uint64_t)fmin((double)made, SGSingBedPlace(&plan, plan.join) - turns + (double)lead), thins = (uint64_t)fmax(0, SGSingBedPlace(&plan, plan.join - plan.breaks) - turns + (double)lead);
+            double low[2] = {0};
+            for (uint64_t i = 0; i < ends; i++) low[i >= thins] += bent[0][i] * bent[0][i];
+            if (ends <= thins || !thins || low[1] / (double)(ends - thins) < 0.36 * low[0] / (double)thins) last.breaks = 0;
             for (int c = 0; c < 2; c++) {
                 SGSingBedBreath breath;
-                SGSingBedBreathes(&breath, &plan, p, (double)lead - turns);
+                SGSingBedBreathes(&breath, &last, p, (double)lead - turns);
                 float *sum = (float *)kept.mutableBytes + (uint64_t)c * made;
                 for (uint64_t i = 0; i < made; i++) sum[i] += SGSingBedBreathOf(&breath, (double)i, bent[c][i]);
             }
@@ -1763,6 +1812,11 @@ static void under(SGSingEnginePlace at) {
         if (sg_now == SGSingStemOver) countTurns(((double)at.played - sg_fromRest) / sg_song.period);
         makeRide(at);
         return;
+    }
+    // Made for another tempo than the song is told to have by now, its parts would come in on no beat of it.
+    if (sg_bed && fabs(sg_bedPlan.period / sg_song.period - 1) > 0.006) {
+        SGLog(@"stems: the way to the next song was made for %.1f beats a minute, not %.1f, and is made again", 60 * sg_rate / sg_bedPlan.period, 60 * sg_rate / sg_song.period);
+        sg_bed = nil;
     }
     NSString *uri = sg_under ?: sg_now == SGSingStemOver ? nil : sg_likeliest;
     SGSingClip *clip = clipOf(uri);
