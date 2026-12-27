@@ -4,7 +4,10 @@
 #include "SGSingWindow.h"
 
 static const int kBars[] = {16, 8, 32};
-static const double kMost = 49.5;        // seconds the two share at the most: 16 bars at 78 beats a minute
+// Of what the two share at the most, by the length: bars, as they are felt, and seconds, 49.5 being 16 bars at 78 beats a minute. A short one is
+// short however ill the two go together: it is for going on to the next song soon.
+static const int kMostBars[] = {24, 8, 32};
+static const double kMost[] = {49.5, 18, 49.5};
 static const double kMostAlone = 33;     // and the song is by itself, but where it is played whole
 static const double kUsual = 120;        // beats a minute, where not known
 
@@ -20,7 +23,8 @@ double SGSingTempoOff(double bpm, double other) {
 }
 
 SGSingWindow SGSingWindowOf(int length, SGSingPair pair, double least) {
-    const int base = kBars[length < 0 || length > 2 ? 0 : length], felt = pair.half ? 2 : 1;
+    if (length < 0 || length > 2) length = 0;
+    const int base = kBars[length], felt = pair.half ? 2 : 1;
     const double bar = 240 / (pair.bpm > 0 ? pair.bpm : kUsual), off = SGSingTempoOff(pair.bpm, pair.otherBpm);
     const int hours = SGSingHoursApart(pair.key, pair.otherKey);
     SGSingWindow window = {.phrase = 8 * felt, .times = 1};
@@ -31,8 +35,8 @@ SGSingWindow SGSingWindowOf(int length, SGSingPair pair, double least) {
         const int far = (hours >= 3) + (off > 0.06);
         window.times = far == 2 ? 2 : far ? 1.5 : 1;
     }
-    const int most = (int)(floor(kMost / bar / 4 + 1e-6)) * 4;
-    int shared = (int)lround(base * felt * window.times / 4) * 4;
+    const int most = (int)(floor(kMost[length] / bar / 4 + 1e-6)) * 4;
+    int shared = (int)lround(fmin(base * window.times, kMostBars[length]) * felt / 4) * 4;
     if (shared > most) shared = most;
     if (shared < 4) shared = 4;
     while (shared * bar < least) shared += 2;

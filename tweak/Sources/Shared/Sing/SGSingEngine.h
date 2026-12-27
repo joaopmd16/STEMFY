@@ -136,6 +136,9 @@ typedef struct {
     bool baked;
     float turns[kSGSingMashParts], closes[kSGSingMashParts], closed[kSGSingMashParts];
     bool alone;       // the next song's voice waits for its first bar with the rest of it, as what plays until then is in another key
+    // The next song as it comes in over this: how loud, 0 for as it is or the last one was (SGSingEngineSetTrim); and its voice from its first
+    // bar on, up from `sings` of itself over `singsOver` frames, 0 for all of it at once.
+    float enters, sings, singsOver;
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
@@ -209,6 +212,12 @@ void SGSingEngineSetMashVolume(SGSingEngine *engine, int part, float volume);
 // Between two songs under one voice, from the song that plays whole (-1) by way of the mix as it is (0) to the other one whole (1). The parts
 // go over from the one to the other as loud together as before. Only for a loop that goes round.
 void SGSingEngineSetFader(SGSingEngine *engine, float place);
+// How loud the song that plays is, by itself and dry as well: a gain that goes to `to` by so many decibels a second. A loop is as loud as its own
+// gain says. A song that is begun afresh is at once as loud as was asked for last.
+void SGSingEngineSetTrim(SGSingEngine *engine, float to, double decibels);
+float SGSingEngineTrim(SGSingEngine *engine);
+// How loud each part of the loop is as heard now, 0 for one that is not, and of the song: for the player to draw. NO where nothing is told apart.
+BOOL SGSingEngineReadHeard(SGSingEngine *engine, float song[kSGSingMashParts], float loop[kSGSingMashParts]);
 // Parts heard from neither the song nor the loop, a bit each.
 void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts);
 SGSingTailState SGSingEngineTail(SGSingEngine *engine);

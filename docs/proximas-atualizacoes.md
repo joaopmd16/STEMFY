@@ -2,7 +2,14 @@
 
 Pedidos do João, por voz, em 27/12/2026 às 00:39, depois de usar o app (ele ouviu no carro também).
 
-**Situação: esperando o aval dele. Não mexer no app antes disso.** Ele vai usar no fim de semana e avisa.
+**Situação: feitos em 27/12/2026, com o aval dele (02:16), junto com o documento do Muse. Falta ele testar no iPhone.** O que ficou diferente de cada
+"proposta" abaixo:
+
+| Pedido | Como ficou |
+|---|---|
+| 1. Volume estourando | A próxima entra no volume em que o trecho dela já estava e sobe até o normal em uns 8 compassos; a voz começa baixinha um compasso antes e sobe em 2 a 4 |
+| 2. Bolinha | Troca, some e volta na hora, e o fim da barra muda junto. Se já passou do lugar novo, a marca vai para uns 9 s à frente |
+| 3. Curta | As duas juntas no máximo 8 compassos ou 18 s, mesmo que combinem pouco. A principal toca 8 compassos sozinha (16 s a 120 BPM) |
 
 Cada pedido tem o que ele falou, o que ele quer, o que o app faz hoje, por onde começar e como saber que ficou pronto. O que é palpite está
 escrito como palpite.

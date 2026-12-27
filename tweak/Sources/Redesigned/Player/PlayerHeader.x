@@ -350,10 +350,10 @@ static void placeMashup(UIView *header) {
     }
     button.hidden = NO;
     BOOL mirrored = header.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
-    CGFloat side = SGRGlassCircleSize, x = mirrored ? header.bounds.size.width - SGRSideMargin - side : SGRSideMargin;
-    CGRect frame = CGRectMake(x, round((header.bounds.size.height - side) / 2), side, side);
+    CGFloat side = SGRGlassCircleSize, width = MAX(side, SGRPlayerMashupButtonWidth(button)), x = mirrored ? header.bounds.size.width - SGRSideMargin - width : SGRSideMargin;
+    CGRect frame = CGRectMake(x, round((header.bounds.size.height - side) / 2), width, side);
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
-    SGRDarkenGlass(SGRGlassInside(button, &kMashupGlassKey, side), &kMashupDimKey, side / 2, SGRBarDim);
+    SGRDarkenGlass(SGRGlassCapsuleInside(button, &kMashupGlassKey, CGSizeMake(width, side), NO), &kMashupDimKey, side / 2, SGRBarDim);
 }
 
 static void headerLaidOut(UIViewController *unit, void (*watchMenu)(UIView *)) {

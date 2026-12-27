@@ -125,11 +125,14 @@ com a capa da próxima no ponto em que ela entra. A primeira transição leva ce
 | Abra as 4 partes e toque numa bolinha | Liga ou desliga voz, bateria, baixo ou melodia |
 | Segure uma ou mais bolinhas | Só elas tocam, até você soltar |
 | Segure uma bolinha e arraste para cima ou para baixo | Muda o volume dela |
+| Toque na pílula que aparece 5 s antes da transição | Começa a transição na hora |
+| Segure essa pílula | A música fica: a marca vai mais para a frente |
 | Toque no botão dos controles | Abre as **Opções de mixagem** |
 
 **Nas Opções de mixagem**
 
-- **Duração:** Curto, Equilibrada, Música inteira ou Desativado. A troca vale a partir da próxima música.
+- **Duração:** Curto, Equilibrada, Música inteira ou Desativado. A marca na barra muda na hora.
+- **Estratégia de stems:** Automático escolhe o que cada parte faz: trocar, entrar como uma camada fina, ficar ou sair. Ou escolha você: Completa, Só groove ou Textura.
 - **A próxima começa:** no drop ou do início.
 - **Próxima sugerida:** as músicas da fila, da que mais combina para a que menos combina, por BPM e tom.
 - **Ajustar a outra música:** como o tom dela se encaixa no desta. Camelot é o padrão.
@@ -151,8 +154,9 @@ flowchart LR
 
 1. **Separação.** Modelos em Core ML separam a música no iPhone, no Neural Engine quando ele dá conta. Nada do som sai do aparelho.
 2. **Batida e tom.** Um modelo aberto, o Beat This!, acha o compasso. O tom sai das notas da própria música.
-3. **Duração.** A transição é contada em compassos: mais curta quando o BPM e o tom das duas combinam, mais longa quando não.
-4. **Troca das partes.** Sempre na mesma ordem, e nunca duas partes iguais juntas:
+3. **Duração.** A transição é contada em compassos: mais curta quando o BPM e o tom das duas combinam, mais longa quando não. No tipo curta, no máximo 8 compassos.
+4. **Troca das partes.** Sempre na mesma ordem. Só troca o que combina: uma parte que brigaria com a outra música fica de fora, ou entra como uma camada fina,
+   sem grave. Assim há sempre um baixo só e uma bateria só mandando. A voz é a última:
 
 ```text
               começo da transição                         fim da barra

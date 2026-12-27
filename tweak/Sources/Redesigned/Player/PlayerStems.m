@@ -11,9 +11,11 @@
 //                       the bass at the left, the melody at the right. With two songs a tap gives a part to the other one; with one
 //                       it takes the part out. A finger that rests on one hears it alone
 //
-// A disc is a picture already round and soft at its edge, and round it lies its cover blurred, already fading out: nothing is
-// masked but the drop both run together in. The discs are moved by springs of their own on a display link that runs only while
-// they move. Threading: main thread only, but for the pictures made on a queue.
+// A disc is a picture already round, lit from above and soft at its edge, and round it lies its cover blurred, already fading out: nothing is
+// masked but the drop both run together in. The four parts are drawn out of it: they leave its middle one after the other, still held to it by
+// what is between them, and run together into it again. All of them are moved by springs of their own on a display link that runs only while
+// they move; the rings round them (PlayerStemRing.m) by another, only while the song plays. Threading: main thread only, but for the pictures
+// made on a queue.
 #import <CoreImage/CoreImage.h>
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
@@ -23,7 +25,6 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRPalette.h"
 #import "Redesigned/Theme/PlayerSkin.h"
-#import "Settings/SGMarquee.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Navigation/Links.h"
@@ -32,15 +33,19 @@
 #import "Shared/Sing/SGSingMix.h"
 #import "Player.h"
 #import "PlayerMix.h"
+#import "SGRSpectrum.h"
 
 static const CGFloat kLabel = 16, kDim = 0.4, kMiddle = 46, kButton = 44;
 static const NSTimeInterval kHold = 0.22, kLook = 0.1;
 static const NSUInteger kMostComing = 4;
 // The discs' radii as shares of the stage: alone, one of two at least and how much its share adds, held, and the third's.
-static const CGFloat kAlone = 0.225, kLeast = 0.152, kGrows = 0.05, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
+static const CGFloat kAlone = 0.225, kLeast = 0.128, kGrows = 0.098, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
+// How long after another each of the parts leaves the disc, and how near its place it is as its name comes up.
+static const double kAfterEach = 0.035, kNamed = 0.94;
+enum { kSteps = 9 };   // the fader's
 // Where the rows are, as shares of the player's height.
 static const CGFloat kNameRow = 0.660, kGlyphRow = 0.746, kBarRow = 0.806, kPlayRow = 0.925;
-static char kDeckKey, kMiddleGlassKey, kMoreGlassKey, kMoreDimKey, kAddKey, kQueueKey, kSpotifyMoreKey;
+static char kDeckKey, kSlotGlassKey, kMiddleGlassKey, kMoreGlassKey, kMoreDimKey, kAddKey, kQueueKey, kSpotifyMoreKey;
 static __weak UIView *sg_host;
 
 #pragma mark - the songs
@@ -55,8 +60,22 @@ static __weak UIView *sg_host;
     UIImage *_made;   // the cover the two are of
 }
 
+// Lit from above and dark at its foot, as a ball is: over a picture that is made a disc of.
+static void lightBall(CGContextRef into, CGFloat side) {
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    NSArray *shine = @[(id)[UIColor colorWithWhite:1 alpha:0.34].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.1].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    NSArray *shade = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.14].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor];
+    const CGFloat shines[] = {0, 0.45, 1}, shades[] = {0.58, 0.8, 1};
+    CGGradientRef light = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shine, shines), dark = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shade, shades);
+    CGContextDrawRadialGradient(into, light, CGPointMake(side * 0.42, side * 0.16), 0, CGPointMake(side * 0.45, side * 0.24), side * 0.46, 0);
+    CGContextDrawRadialGradient(into, dark, CGPointMake(side / 2, side * 0.42), 0, CGPointMake(side / 2, side * 0.42), side * 0.6, kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(light);
+    CGGradientRelease(dark);
+    CGColorSpaceRelease(space);
+}
+
 // The picture times a circle that fades out from `solid` of its radius on.
-static UIImage *faded(UIImage *image, CGFloat side, CGFloat solid) {
+static UIImage *faded(UIImage *image, CGFloat side, CGFloat solid, BOOL ball) {
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = 1;
     format.opaque = NO;
@@ -66,6 +85,7 @@ static UIImage *faded(UIImage *image, CGFloat side, CGFloat solid) {
         CGFloat least = MAX(1, MIN(image.size.width, image.size.height)), scale = side / least;
         CGSize size = CGSizeMake(image.size.width * scale, image.size.height * scale);
         [image drawInRect:CGRectMake((side - size.width) / 2, (side - size.height) / 2, size.width, size.height)];
+        if (ball) lightBall(into, side);
         // Eased, so neither end of the fade shows as a ring.
         NSArray *colors = @[(id)[UIColor colorWithWhite:0 alpha:1].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.85].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.5].CGColor,
                             (id)[UIColor colorWithWhite:0 alpha:0.15].CGColor, (id)[UIColor colorWithWhite:0 alpha:0].CGColor];
@@ -160,11 +180,18 @@ static UIImage *raysOf(UIImage *image) {
     _cover = cover;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        UIImage *disc = faded(cover, 720, 0.97), *haze = faded(blurred(cover), 256, 0), *rays = raysOf(cover);
+        // The disc as soon as there is one: what lies round it takes longer.
+        UIImage *disc = faded(cover, 720, 0.97, YES);
         dispatch_async(dispatch_get_main_queue(), ^{
             SGRStemSong *song = weakSelf;
             if (!song || song->_cover != cover) return;
             song.disc = disc;
+            SGRPlayerStemsRefresh();
+        });
+        UIImage *haze = faded(blurred(cover), 256, 0, NO), *rays = raysOf(cover);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGRStemSong *song = weakSelf;
+            if (!song || song->_cover != cover) return;
             song.haze = haze;
             song.rays = rays;
             SGRPlayerStemsRefresh();
@@ -306,16 +333,26 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 @property (nonatomic, copy) void (^turns)(float volume);   // dragged up or down while it is held
 @property (nonatomic) float volume;                         // 0 to 1, which its name says where it is not 1
 - (instancetype)initWithPart:(SGSingMixPart)part;
-- (void)setRim:(UIColor *)color settled:(BOOL)settled;
+// `half`, the color of its other half, nil for all of it in one.
+- (void)setRim:(UIColor *)color half:(UIColor *)half settled:(BOOL)settled;
+// Its rim, its symbol and its name, which are not there while it flies.
+- (void)setTold:(BOOL)told animated:(BOOL)animated;
+@property (nonatomic, readonly) BOOL told;
+@property (nonatomic, readonly) SGRStemRing *ring;
+// As the part sounds, 0 to 1: a little larger, its ring longer and its light brighter.
+- (void)soundLoud:(float)loud bands:(const float *)bands strength:(float)strength seconds:(double)seconds;
 // One song's cover goes over into the other's, in `seconds`, as the part itself does.
 - (void)showSong:(SGRStemSong *)song in:(NSTimeInterval)seconds;
 @end
 
 @implementation SGRStemPart {
     UIView *_badge, *_rim;
+    UIView *_over;         // on the rim, whose border would hide a layer of its own:
+    CAShapeLayer *_half;   // the half of it that is of the other song
     UIImageView *_glyph;
     UILabel *_name;
     BOOL _held, _turning;
+    CGFloat _beats;
     CGFloat _from;       // where the finger was, and how loud it was, as it began to turn it
     float _was;
     NSString *_called;
@@ -323,13 +360,25 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 
 - (instancetype)initWithPart:(SGSingMixPart)part {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    // The bands a voice, a kit, a bass and a melody are mostly in.
+    static const NSInteger kBands[kSGSingMixParts][2] = {{8, 19}, {0, 23}, {0, 8}, {5, 21}};
+    _ring = [[SGRStemRing alloc] initWithSpikes:64 low:kBands[part][0] high:kBands[part][1]];
+    [self addSubview:_ring];
     _disc = [SGRStemDisc new];
     _disc.userInteractionEnabled = NO;
     [self addSubview:_disc];
     _rim = [UIView new];
     _rim.userInteractionEnabled = NO;
     _rim.layer.borderWidth = 2.5;
+    _half = [CAShapeLayer layer];
+    _half.fillColor = nil;
+    _half.lineWidth = 2.5;
+    _half.hidden = YES;
     [self addSubview:_rim];
+    _over = [UIView new];
+    _over.userInteractionEnabled = NO;
+    [_over.layer addSublayer:_half];
+    [self addSubview:_over];
     _badge = [UIView new];
     _badge.userInteractionEnabled = NO;
     _badge.backgroundColor = [UIColor colorWithWhite:0 alpha:0.62];
@@ -358,9 +407,15 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat side = self.bounds.size.width;
-    _disc.frame = CGRectMake(0, 0, side, side);
-    _rim.frame = _disc.frame;
+    _disc.bounds = CGRectMake(0, 0, side, side);
+    _disc.center = CGPointMake(side / 2, side / 2);
+    // Neither is moved while it is larger with the sound.
+    _rim.bounds = _over.bounds = _disc.bounds;
+    _rim.center = _over.center = CGPointMake(side / 2, side / 2);
     _rim.layer.cornerRadius = side / 2;
+    _half.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(side / 2, side / 2) radius:side / 2 - 1.25 startAngle:-M_PI_2 endAngle:M_PI_2 clockwise:YES].CGPath;
+    _ring.center = CGPointMake(side / 2, side / 2);
+    _ring.radius = side / 2;
     _badge.frame = CGRectMake((side - 28) / 2, side - 20, 28, 28);
     _badge.layer.cornerRadius = 14;
     _glyph.center = CGPointMake(14, 14);
@@ -381,12 +436,37 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     beat.damping = 12;
     beat.stiffness = 180;
     beat.duration = beat.settlingDuration;
-    for (UIView *view in @[_disc, _rim]) [view.layer addAnimation:beat forKey:@"turned"];
+    [self.layer addAnimation:beat forKey:@"turned"];
 }
 
-- (void)setRim:(UIColor *)color settled:(BOOL)settled {
-    UIColor *rim = [color colorWithAlphaComponent:settled ? 0.95 : 0.3];
+- (void)setRim:(UIColor *)color half:(UIColor *)half settled:(BOOL)settled {
+    UIColor *rim = [color colorWithAlphaComponent:settled ? 0.95 : 0.3], *other = [half colorWithAlphaComponent:settled ? 0.95 : 0.3];
     if (!CGColorEqualToColor(_rim.layer.borderColor, rim.CGColor)) _rim.layer.borderColor = rim.CGColor;
+    if (_half.hidden != (half == nil)) _half.hidden = half == nil;
+    if (other && !CGColorEqualToColor(_half.strokeColor, other.CGColor)) _half.strokeColor = other.CGColor;
+}
+
+- (void)setTold:(BOOL)told animated:(BOOL)animated {
+    if (told == _told && animated) return;
+    _told = told;
+    void (^change)(void) = ^{
+        self->_name.alpha = told ? 1 : 0;
+        self->_rim.alpha = self->_over.alpha = self->_badge.alpha = told ? 0.35 + 0.65 * self->_volume : 0;
+    };
+    if (animated) SGRAnimate(SGRMotionFade, change, nil);
+    else change();
+}
+
+- (void)soundLoud:(float)loud bands:(const float *)bands strength:(float)strength seconds:(double)seconds {
+    const float shown = [_ring showBands:bands loud:loud strength:strength seconds:seconds];
+    const CGFloat scale = 1 + 0.08 * fminf(1, shown * strength);
+    if (fabs(scale - _beats) < 0.001) return;
+    _beats = scale;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _disc.transform = _rim.transform = _over.transform = CGAffineTransformMakeScale(scale, scale);
+    _ring.radius = self.bounds.size.width / 2 * scale;
+    [CATransaction commit];
 }
 
 - (void)wasTapped {
@@ -397,7 +477,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     if (volume == _volume) return;
     _volume = volume;
     _name.text = volume == 1 ? _called : [NSString stringWithFormat:@"%@ · %.0f%%", _called, volume * 100];
-    _rim.alpha = _badge.alpha = 0.35 + 0.65 * volume;
+    if (_told) _rim.alpha = _over.alpha = _badge.alpha = 0.35 + 0.65 * volume;
     _disc.alpha = 0.3 + 0.7 * volume;
 }
 
@@ -458,9 +538,9 @@ static BOOL springOn(Spring *s, double seconds) {
     return NO;
 }
 
-// A name over its artists, beside a disc.
+// A name over its artists, beside a disc: cut short with dots where they are longer than the room, as nothing is to run into a disc.
 @interface SGRStemNames : UIView
-@property (nonatomic, readonly) SGMarqueeLabel *title, *artist;
+@property (nonatomic, readonly) UILabel *title, *artist;
 @property (nonatomic) BOOL trailing;   // against the right edge
 @end
 
@@ -469,10 +549,10 @@ static BOOL springOn(Spring *s, double seconds) {
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO;
-    _title = [SGMarqueeLabel new];
+    _title = [UILabel new];
     _title.font = SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryExtraExtraLarge);
     _title.textColor = SGRPrimary();
-    _artist = [SGMarqueeLabel new];
+    _artist = [UILabel new];
     _artist.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryExtraExtraLarge);
     _artist.textColor = SGRSecondary();
     [self addSubview:_title];
@@ -494,7 +574,7 @@ static BOOL springOn(Spring *s, double seconds) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width, y = 0;
-    for (SGMarqueeLabel *label in @[_title, _artist]) {
+    for (UILabel *label in @[_title, _artist]) {
         CGFloat height = ceil(label.font.lineHeight), words = ceil([label.text ?: @"" sizeWithAttributes:@{NSFontAttributeName: label.font}].width) + 1;
         CGFloat takes = MIN(width, words);
         CGRect frame = CGRectMake(_trailing ? width - takes : 0, y, takes, height);
@@ -514,6 +594,7 @@ static BOOL springOn(Spring *s, double seconds) {
 - (CGRect)mainFrame;
 - (void)setMainHidden:(BOOL)hidden;
 - (void)comeFrom:(CGRect)cover;
+@property (nonatomic, weak) SGRStemField *field;   // the light behind it
 @end
 
 static BOOL shown(void);
@@ -521,6 +602,8 @@ static BOOL shown(void);
 // A hold on next: the ring fills; full, the way over is asked for as soon as there is enough of the song ahead; and it is on its way.
 typedef NS_ENUM(NSInteger, Force) { ForceNone, ForceFills, ForceWaits, ForceSent };
 static const NSTimeInterval kFills = 0.7, kForceMost = 14;
+
+static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 
 @implementation SGRStemDeck {
     UIView *_drop;                      // the two discs and what is between them, masked to their outline
@@ -542,6 +625,20 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     CGFloat _stage;                     // what the discs' measures are shares of
     CGPoint _center;
     BOOL _open, _bare, _placed, _away;   // _away: a stand-in flies in the discs' place
+    Spring _split[kSGSingMixParts];     // how far each part is from the disc it comes out of to its place, 0 to 1,
+    double _waits[kSGSingMixParts];     // and the seconds until it goes
+    CGPoint _homes[kSGSingMixParts];    // that place
+    BOOL _splits;                       // they are on their way
+    CAShapeLayer *_goo[2];              // what they are held to either disc by meanwhile
+    SGRStemRing *_rings[2];
+    CADisplayLink *_beats;              // draws the rings while the song plays
+    BOOL _hears;                        // the sound is asked for (SGRPlayerSoundWanted)
+    CFTimeInterval _beatAt;
+    NSArray<UILabel *> *_captions;      // under the glyphs
+    UIView *_slot, *_dots;              // the fader's way between two discs
+    BOOL _fading;
+    NSUInteger _faded;                  // counts the fader's uses, for the last of them to put it away
+    NSMutableDictionary<NSString *, NSNumber *> *_saved;   // of the songs Spotify was at: whether each is saved
     unsigned _soloed;                   // the parts under a finger, a bit each
     SGSingStemPhase _phase;
     CAShapeLayer *_ring;                // round next, while a hold on it asks for the way over
@@ -572,6 +669,11 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
+    _saved = [NSMutableDictionary dictionary];
+    for (int i = 0; i < 2; i++) {
+        _rings[i] = [[SGRStemRing alloc] initWithSpikes:120 low:0 high:SGRSpectrumBands - 1];
+        [self addSubview:_rings[i]];
+    }
     for (int i = 0; i < 2; i++) {
         _glow[i] = [UIImageView new];
         [self addSubview:_glow[i]];
@@ -606,6 +708,11 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     _third.isAccessibilityElement = NO;
     _third.alpha = 0;
     [self addSubview:_third];
+    for (int i = 0; i < 2; i++) {
+        _goo[i] = [CAShapeLayer layer];
+        _goo[i].hidden = YES;
+        [self.layer addSublayer:_goo[i]];
+    }
 
     __weak typeof(self) weakSelf = self;
     NSMutableArray<SGRStemPart *> *parts = [NSMutableArray array];
@@ -615,8 +722,8 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
         view.tapped = ^{ [weakSelf turn:part]; };
         view.holds = ^(BOOL down) { [weakSelf solo:part down:down]; };
         view.turns = ^(float volume) { [weakSelf turn:part to:volume]; };
-        view.alpha = 0;
         view.hidden = YES;
+        [view setTold:NO animated:NO];
         [self addSubview:view];
         [parts addObject:view];
     }
@@ -643,6 +750,20 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
         [self addSubview:label];
     }
 
+    _slot = [UIView new];
+    _slot.userInteractionEnabled = NO;
+    _dots = [UIView new];
+    _dots.alpha = 0;
+    for (int i = 0; i < kSteps; i++) {
+        CALayer *dot = [CALayer layer];
+        const CGFloat side = i == kSteps / 2 ? 6 : 4;
+        dot.bounds = CGRectMake(0, 0, side, side);
+        dot.cornerRadius = side / 2;
+        dot.backgroundColor = [UIColor colorWithWhite:1 alpha:i == kSteps / 2 ? 0.95 : 0.6].CGColor;
+        [_dots.layer addSublayer:dot];
+    }
+    [_slot addSubview:_dots];
+    [self addSubview:_slot];
     _middle = [self button:@"arrow.triangle.2.circlepath" size:17 title:SGL(@"Mix with the next song") tap:^(SGRStemDeck *deck) { [deck mix]; }];
     _fold = [self button:@"circle.grid.cross.fill" size:20 title:SGL(@"Parts") tap:^(SGRStemDeck *deck) { [deck toggleParts]; }];
     _type = [self button:@"slider.horizontal.3" size:19 title:SGL(@"Mix options") tap:^(SGRStemDeck *deck) { SGRPlayerStemOptionsPresent(deck); }];
@@ -653,7 +774,28 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
         if (queue) SGRActivate(queue);
         else SGOpenSpotifyURI([NSURL URLWithString:@"spotify:now-playing:queue"]);
     }];
+    NSMutableArray<UILabel *> *captions = [NSMutableArray array];
+    for (NSString *name in @[SGL(@"Parts"), SGL(@"Mix"), SGL(@"Save"), SGL(@"Share"), SGL(@"Queue")]) {
+        UILabel *caption = [UILabel new];
+        caption.text = name;
+        caption.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+        caption.textColor = SGRSecondary();
+        caption.textAlignment = NSTextAlignmentCenter;
+        caption.adjustsFontSizeToFitWidth = YES;
+        caption.minimumScaleFactor = 0.8;
+        caption.isAccessibilityElement = NO;   // the button says it
+        [self addSubview:caption];
+        [captions addObject:caption];
+    }
+    _captions = captions;
     _bar = [SGRStemBar new];
+    _bar.onJump = ^{
+        SGRStemDeck *deck = weakSelf;
+        if (!deck || ![deck stays] || deck->_force != ForceNone) return;
+        [deck ringOn:deck->_next as:SGSingLeaveSkip];
+        [deck force:ForceWaits];
+    };
+    _bar.onStay = ^{ [weakSelf stayHere]; };
     [self addSubview:_bar];
     _previous = [self button:@"backward.fill" size:26 title:SGL(@"Previous track") tap:^(SGRStemDeck *deck) { [deck skip:-1]; }];
     _play = [self button:@"pause.fill" size:38 title:SGL(@"Pause") tap:^(SGRStemDeck *deck) { [deck togglePlay]; }];
@@ -705,6 +847,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
 }
 
 - (void)dealloc {
+    if (_hears) SGRPlayerSoundWanted(NO);
     [_look invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
@@ -721,6 +864,8 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     [self hearSong:-1];
     [_link invalidate];
     _link = nil;
+    if (_splits || (_open != (_split[0].at > 0.5))) [self settleParts];
+    [self beatOn:NO];
     [self lookOn:NO];
 }
 
@@ -759,7 +904,65 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     if (++_looks % 10 == 0 && self.superview && shown()) SGRPlayerStemsFade(YES);
     if (_looks % 10 == 1) [self showNote];
     [self showRims];
+    [self beatOn:!state.isPaused && state.isPlaying && !_bare];
     if (!state.isPaused) [self pulse];
+    const double share = _two ? SGSingMashupShare() : 1;
+    [self.field showColor:_discs[_main].song.tint next:_two ? _discs[1 - _main].song.tint : nil share:share];
+}
+
+// The rings, drawn from the sound while there is any.
+- (void)beatOn:(BOOL)on {
+    // Nor on a hot phone or a saving one, whose power the models need.
+    NSProcessInfo *phone = NSProcessInfo.processInfo;
+    on = on && self.window && !SGRReduceMotion() && !phone.lowPowerModeEnabled && phone.thermalState < NSProcessInfoThermalStateSerious && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+    if (on != _hears) SGRPlayerSoundWanted(_hears = on);
+    if (on == (_beats != nil)) return;
+    if (!on) {
+        // They sink to nothing by themselves.
+        [_beats invalidate];
+        _beats = nil;
+        for (int i = 0; i < 2; i++) [_rings[i] showBands:NULL loud:0 strength:1 seconds:9];
+        for (SGRStemPart *part in _parts) [part soundLoud:0 bands:NULL strength:1 seconds:9];
+        return;
+    }
+    // repeats: the rings follow the sound, which changes with every frame; ends when the song is paused, or the deck leaves its window
+    _beats = [CADisplayLink displayLinkWithTarget:self selector:@selector(beat:)];
+    _beats.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 60);
+    [_beats addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+// How loud a part is, from 0 to 1: a voice at a tenth of full scale is nearly all there is to be of one.
+static float seenLoud(float level) { return fminf(1, powf(fmaxf(0, level) / 0.2f, 0.6f)); }
+
+- (void)beat:(CADisplayLink *)link {
+    const double seconds = MIN(0.1, MAX(0.004, link.targetTimestamp - _beatAt));
+    if (seconds < 0.012) return;   // no more than some 60 a second, whatever else the screen does
+    _beatAt = link.targetTimestamp;
+    float bands[SGRSpectrumBands], song[kSGSingMixParts] = {0}, other[kSGSingMixParts] = {0};
+    const float most = SGRStemBands(bands);
+    const BOOL told = SGSingMashupHeard(song, other);
+    // Two songs together have more of it.
+    const float strength = _two ? 1.3f : 1;
+    if (_open || _splits) {
+        for (NSInteger i = 0; i < kSGSingMixParts; i++) {
+            const float level = told ? MAX(song[i], other[i]) : most * 0.1f;
+            [_parts[i] soundLoud:_parts[i].alpha < 0.6 ? 0 : seenLoud(level) bands:bands strength:strength * (0.35f + 0.65f * seenLoud(level)) seconds:seconds];
+        }
+    }
+    if (_open) return;
+    const float share = _two ? (float)SGSingMashupShare() : 1;
+    for (int i = 0; i < 2; i++) {
+        const BOOL first = i == _main;
+        if (!first && !_two) continue;
+        const float has = !_two ? 1 : 0.45f + 0.55f * (first ? share : 1 - share);
+        [_rings[i] showBands:bands loud:most * has strength:strength * has seconds:seconds];
+    }
+}
+
+- (void)stayHere {
+    [self force:ForceNone];
+    if (_phase == SGSingStemOver && !_over) SGSingMashupOver(nil);
+    else SGSingMashupStay();
 }
 
 - (void)showNote {
@@ -826,7 +1029,9 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     NSArray<UIView *> *row = @[_fold, _type, _add, _share, _queue];
     CGFloat step = MIN(62, (width - 2 * margin) / row.count), first = size.width / 2 - step * (row.count - 1) / 2;
     [row enumerateObjectsUsingBlock:^(UIView *button, NSUInteger i, BOOL *stop) {
-        put(button, first + step * (mirrored ? row.count - 1 - i : i), tall * kGlyphRow, kButton);
+        const CGFloat x = first + step * (mirrored ? row.count - 1 - i : i);
+        put(button, x, tall * kGlyphRow - 4, kButton);
+        self->_captions[i].frame = CGRectMake(x - step / 2 + 1, round(tall * kGlyphRow - 4) + 14, step - 2, 13);
     }];
     _bar.frame = CGRectMake(left + margin, round(tall * kBarRow) - 22, width - 2 * margin, 92);
     CGFloat play = MIN(tall * kPlayRow, tall - self.safeAreaInsets.bottom - 36);
@@ -845,12 +1050,11 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     CGFloat part = round(stage * 0.27), off = stage * 0.315;
     static const CGPoint kSide[kSGSingMixParts] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
-        CGAffineTransform held = _parts[i].transform;
-        _parts[i].transform = CGAffineTransformIdentity;
         _parts[i].bounds = CGRectMake(0, 0, part, part);
-        _parts[i].center = CGPointMake(center.x + kSide[i].x * off, center.y + kSide[i].y * off);
-        _parts[i].transform = held;
+        _homes[i] = CGPointMake(center.x + kSide[i].x * off, center.y + kSide[i].y * off);
+        if (!_splits) _parts[i].center = _homes[i];
     }
+    [self.field lightFrom:[self convertPoint:center toView:self.field]];
     if (moved) [self aim:_placed];
     _placed = YES;
 }
@@ -868,8 +1072,8 @@ static BOOL sg_reading;
         // The one that goes leaves toward where it stood.
         x[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24, y[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24;
     } else {
-        const double fader = SGSingMashupFader();
-        double share = _over || _phase == SGSingStemOver ? 0.5 - 0.5 * fader : _phase == SGSingStemMixed || _phase == SGSingStemCrossing ? 0.5 : 1;
+        // As large as how much of what is heard is of each: with its voice alone a song is still a third of it.
+        double share = SGSingMashupShare();
         r[_main] = kLeast + kGrows * share;
         r[other] = kLeast + kGrows * (1 - share);
         if (_heldSong >= 0) {
@@ -900,7 +1104,7 @@ static BOOL sg_reading;
 
 - (void)step:(CADisplayLink *)link {
     double seconds = MIN(0.05, MAX(0.001, link.targetTimestamp - link.timestamp));
-    BOOL moves = NO;
+    BOOL moves = _splits && [self splitOn:seconds];
     for (int i = 0; i < 3; i++) {
         moves = springOn(&_where[i].x, seconds) || moves;
         moves = springOn(&_where[i].y, seconds) || moves;
@@ -927,7 +1131,8 @@ static BOOL sg_reading;
         // The picture ends a little inside its circle, and its own colors go on from there.
         _wash[i].bounds = CGRectMake(0, 0, r[i] * 3.6, r[i] * 3.6);
         _glow[i].bounds = CGRectMake(0, 0, r[i] * 2 * kReach, r[i] * 2 * kReach);
-        _wash[i].center = _glow[i].center = at[i];
+        _wash[i].center = _glow[i].center = _rings[i].center = at[i];
+        _rings[i].radius = r[i];
         CGPathRef circle = CGPathCreateWithEllipseInRect(CGRectMake(at[i].x - r[i], at[i].y - r[i], 2 * r[i], 2 * r[i]), NULL);
         _shapes[i].path = _shapes[i].shadowPath = circle;
         CGPathRelease(circle);
@@ -943,7 +1148,7 @@ static BOOL sg_reading;
     if (!_open && r[0] + r[1] > 1) {
         CGFloat share = r[other] < 1 ? 0 : r[_main] / (r[0] + r[1]), in = MIN(1, r[other] / (_stage * kLeast));
         // By the fader it stands nearer the one that is heard more.
-        share = MAX(0, MIN(share + 0.42 * SGSingMashupFader(), 1));
+        share = MAX(0.04, MIN(share + 0.42 * SGSingMashupFader(), 0.96));
         cross = CGPointMake(at[_main].x + (at[other].x - at[_main].x) * share * in, at[_main].y + (at[other].y - at[_main].y) * share * in);
     }
     _middle.bounds = CGRectMake(0, 0, kMiddle, kMiddle);
@@ -952,8 +1157,59 @@ static BOOL sg_reading;
     // The first song's name at the right of its disc, the second's at the left of its own.
     CGFloat edge = SGRSideMargin, width = self.bounds.size.width, gap = 12;
     CGFloat height = [_names[0] height], from = at[_main].x + r[_main] + gap, to = at[other].x - r[other] - gap;
-    _names[0].frame = CGRectMake(from, round(at[_main].y - r[_main] * 0.35 - height / 2), MAX(0, width - edge - from), height);
-    _names[1].frame = CGRectMake(edge, round(at[other].y + r[other] * 0.35 - height / 2), MAX(0, to - edge), height);
+    CGRect names[2] = {CGRectMake(from, round(at[_main].y - r[_main] * 0.35 - height / 2), MAX(0, width - edge - from), height),
+                       CGRectMake(edge, round(at[other].y + r[other] * 0.35 - height / 2), MAX(0, to - edge), height)};
+    // Neither over the other's disc: out of its way, up for the first and down for the second.
+    for (int i = 0; i < 2; i++) {
+        const NSInteger by = i ? _main : other;
+        for (int k = 0; k < 30 && touches(names[i], at[by], r[by] + 6); k++) names[i].origin.y += i ? 4 : -4;
+        _names[i].frame = names[i];
+    }
+    [self layoutSlot];
+}
+
+static BOOL touches(CGRect rect, CGPoint center, CGFloat radius) {
+    const CGFloat x = MAX(CGRectGetMinX(rect), MIN(center.x, CGRectGetMaxX(rect))), y = MAX(CGRectGetMinY(rect), MIN(center.y, CGRectGetMaxY(rect)));
+    return hypot(center.x - x, center.y - y) < radius;
+}
+
+// The fader's way: from the middle of the one disc to that of the other, a dot for each step of it.
+- (void)layoutSlot {
+    if (!_fading) return;
+    const NSInteger other = 1 - _main;
+    const CGPoint from = CGPointMake(_where[_main].x.at, _where[_main].y.at), to = CGPointMake(_where[other].x.at, _where[other].y.at);
+    const CGFloat far = hypot(to.x - from.x, to.y - from.y), length = MAX(far + kMiddle * 0.6, 2 * kMiddle), high = 34;
+    _slot.bounds = CGRectMake(0, 0, length, high);
+    _slot.center = CGPointMake((from.x + to.x) / 2, (from.y + to.y) / 2);
+    _slot.transform = CGAffineTransformMakeRotation(atan2(to.y - from.y, to.x - from.x));
+    SGRGlassCapsuleInside(_slot, &kSlotGlassKey, CGSizeMake(length, high), NO);
+    _dots.frame = _slot.bounds;
+    [_slot bringSubviewToFront:_dots];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_dots.layer.sublayers enumerateObjectsUsingBlock:^(CALayer *dot, NSUInteger i, BOOL *stop) {
+        dot.position = CGPointMake(high / 2 + (length - high) * (CGFloat)i / (kSteps - 1), high / 2);
+    }];
+    [CATransaction commit];
+}
+
+- (void)showSlot:(BOOL)shown {
+    if (shown == _fading) return;
+    if (shown) {
+        _fading = YES;
+        [UIView performWithoutAnimation:^{
+            [self layoutSlot];
+            SGRShowGlass(SGRGlassCapsuleInside(self->_slot, &kSlotGlassKey, self->_slot.bounds.size, NO), NO);
+        }];
+    }
+    _fading = shown;
+    UIView *glass = SGRGlassCapsuleInside(_slot, &kSlotGlassKey, _slot.bounds.size, NO);
+    SGRAnimate(SGRMotionFade, ^{
+        SGRShowGlass(glass, shown);
+        self->_dots.alpha = shown ? 1 : 0;
+    }, nil);
+    [self showControls];
+    [self showTitle];
 }
 
 - (CGRect)mainFrame {
@@ -964,10 +1220,24 @@ static BOOL sg_reading;
 
 - (void)setMainHidden:(BOOL)hidden {
     // The player opens and closes on the one disc.
-    if (hidden) [self openParts:NO];
+    if (hidden && _open) {
+        [self openParts:NO];
+        [self settleParts];
+    }
     _away = hidden;
-    _drop.alpha = hidden || _open ? 0 : 1;
-    for (int i = 0; i < 2; i++) _glow[i].alpha = _drop.alpha;
+    [self showDiscs:NO];
+}
+
+// The discs, unless the parts are there in their place or a stand-in is: what is round them comes and goes slowly, but they do at once, as
+// what takes their place is there already.
+- (void)showDiscs:(BOOL)animated {
+    const CGFloat alpha = _open || _splits || _away ? 0 : 1;
+    _drop.alpha = alpha;
+    void (^round)(void) = ^{
+        for (int i = 0; i < 2; i++) self->_glow[i].alpha = alpha, self->_rings[i].alpha = alpha * (i == self->_main || self->_two ? 1 : 0);
+    };
+    if (animated) SGRAnimate(SGRMotionFade, round, nil);
+    else round();
 }
 
 // The cover becomes the disc: it starts where that was.
@@ -1050,11 +1320,13 @@ static BOOL sg_reading;
     }
     if (_two) _third.song = after;
     if (_heldSong >= 0 && !_two) _heldSong = -1;
+    if (_fading && !SGSingMashupFades()) [self showSlot:NO];
     for (int i = 0; i < 2; i++) {
         SGRStemDisc *disc = _discs[i];
         disc.song = disc.song;   // its picture may be made by now
         if (_wash[i].image != disc.song.haze) _wash[i].image = disc.song.haze;
         if (_glow[i].image != disc.song.rays) _glow[i].image = disc.song.rays;
+        _rings[i].color = disc.song.tint;
         disc.accessibilityLabel = disc.song.title;
         disc.isAccessibilityElement = i == _main || _two;
         disc.accessibilityHint = _two ? SGL(@"Hold to hear only this song") : nil;
@@ -1064,19 +1336,18 @@ static BOOL sg_reading;
     // The second over the first.
     if ([_drop.subviews indexOfObject:_discs[_main]] > [_drop.subviews indexOfObject:_discs[other]]) [_drop bringSubviewToFront:_discs[other]];
 
-    if (![_title.text isEqualToString:first.title ?: @""]) _title.text = first.title ?: @"";
-    if (![_artist.text isEqualToString:first.artist ?: @""]) _artist.text = first.artist ?: @"";
+    [self showTitle];
     if (_two) [_names[0] showSong:first];   // on their way out they stay what they were
     if (_two) [_names[1] showSong:next];
     // The way the bar shows is to the song under this one's voice, or else to the queue's next.
     SGRStemSong *due = one ? (_over ? next : coming1) : next;
     _bar.nextCover = due.cover;
     _bar.nextName = due.title;
-    _bar.nextColor = due.tint;
     [_parts enumerateObjectsUsingBlock:^(SGRStemPart *view, NSUInteger i, BOOL *stop) {
         // On the way over each part's cover goes as the part does: the drums, the bass, the melody, and the voice last.
-        [view showSong:SGSingMashupIsNext((SGSingMixPart)i) ? next : first in:i == SGSingMixMelody ? 1.6 : 0.5];
+        [view showSong:SGSingMashupIsNext((SGSingMixPart)i) ? next : first in:self->_splits ? 0.35 : i == SGSingMixMelody ? 1.6 : 0.5];
         view.accessibilityValue = view.disc.song.title;
+        view.ring.color = view.disc.song.tint;
     }];
     // The field behind is of the song that is heard, which Spotify's own news run ahead of.
     if (first.cover) SGRPlayerFieldHoldArtwork(first.cover, first.uri);
@@ -1088,16 +1359,32 @@ static BOOL sg_reading;
     sg_reading = NO;
 }
 
+// The song that plays; and while a finger is on the fader, the one it is nearer to.
+- (void)showTitle {
+    SGRStemSong *told = _discs[_fading && SGSingMashupFader() > 0 ? 1 - _main : _main].song;
+    NSString *title = told.title ?: @"", *artist = told.artist ?: @"";
+    if ([_title.text isEqualToString:title] && [_artist.text isEqualToString:artist]) return;
+    if (!_fading) {
+        _title.text = title, _artist.text = artist;
+        return;
+    }
+    for (UILabel *label in @[_title, _artist]) {
+        [UIView transitionWithView:label duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+            label.text = label == self->_title ? title : artist;
+        } completion:nil];
+    }
+}
+
 - (void)showControls {
-    BOOL bare = _bare, two = _two, open = _open;
+    BOOL bare = _bare, two = _two, open = _open, fading = _fading;
+    [self showDiscs:YES];
     SGRAnimate(SGRMotionFade, ^{
+        for (UILabel *caption in self->_captions) caption.alpha = bare ? 0 : 1;
         for (UIView *view in @[self->_fold, self->_type, self->_add, self->_share, self->_queue, self->_bar, self->_previous, self->_play, self->_next, self->_more]) view.alpha = bare ? 0 : 1;
         if (bare) self->_middle.alpha = 0;
-        self->_title.alpha = self->_artist.alpha = two && (!open || !self->_over) ? 0 : 1;   // in between two songs it is neither's
-        self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
+        self->_title.alpha = self->_artist.alpha = two && !fading && (!open || !self->_over) ? 0 : 1;   // in between two songs it is neither's
+        self->_names[0].alpha = self->_names[1].alpha = two && !open && !fading ? 1 : 0;
         self->_third.alpha = two && !open && !bare && self->_phase == SGSingStemOver && self->_over ? 1 : 0;
-        self->_drop.alpha = open || self->_away ? 0 : 1;
-        for (int i = 0; i < 2; i++) self->_glow[i].alpha = open || self->_away ? 0 : 1;
     }, nil);
 }
 
@@ -1120,16 +1407,25 @@ static UIControl *addControl(void) {
     return [view isKindOfClass:UIControl.class] ? (UIControl *)view : nil;
 }
 
-// As Spotify's own button shows it, which says nothing as it changes. It is of the song Spotify is at.
+// As Spotify's own button shows it, which says nothing as it changes. That is of the song Spotify is at, which on the way over is the next one
+// already: until that is the one shown here, this one's is what it was, and is not to be changed.
 - (void)showAdd {
     UIControl *add = addControl();
-    BOOL saved = add.selected, plain = SGRPlainCheckOn();
+    NSString *at = SGURIString(SGPlayerState().track.URI), *shown = _discs[_main].song.uri;
+    const BOOL same = add && at && (!shown || [at isEqualToString:shown]);
+    if (add && at) {
+        if (_saved.count > 60) [_saved removeAllObjects];
+        _saved[at] = @(add.selected);
+    }
+    BOOL saved = same ? add.selected : shown && _saved[shown].boolValue, plain = SGRPlainCheckOn();
+    NSString *caption = saved ? SGL(@"Saved") : SGL(@"Save");
+    if (![_captions[2].text isEqualToString:caption]) _captions[2].text = caption;
     NSString *symbol = saved ? (plain ? @"checkmark" : @"checkmark.circle.fill") : plain ? @"plus" : @"plus.circle";
     if (![_add.glyph.symbol isEqualToString:symbol]) [_add.glyph setSymbol:symbol animated:YES];
     UIColor *tint = saved ? SGRPlayerLitColor() : SGRPrimary();
     if (![_add.glyph.tintColor isEqual:tint]) _add.glyph.tintColor = tint;
     if (add.accessibilityLabel.length && ![add.accessibilityLabel isEqualToString:_add.accessibilityLabel]) _add.accessibilityLabel = add.accessibilityLabel;
-    if (_add.enabled != (add != nil)) _add.enabled = add != nil;
+    if (_add.userInteractionEnabled != same) _add.userInteractionEnabled = same, _add.glyph.alpha = same ? 1 : 0.45;
 }
 
 - (void)showRims {
@@ -1138,11 +1434,13 @@ static UIControl *addControl(void) {
     BOOL mixed = _phase != SGSingStemAlone;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
         SGSingMixPart part = (SGSingMixPart)i;
-        BOOL on = mixed || SGSingMashupPartOn(part);
-        [_parts[i] setRim:mixed && (_phase == SGSingStemMixed ? SGSingMashupFromBase(part) : SGSingMashupIsNext(part)) ? UIColor.whiteColor : lit settled:on && SGSingMashupSettled(part)];
+        BOOL on = (mixed && !SGSingMashupGone(part)) || SGSingMashupPartOn(part);
+        if (mixed && SGSingMashupGone(part)) on = NO;   // it left its place empty
+        [_parts[i] setRim:mixed && (_phase == SGSingStemMixed ? SGSingMashupFromBase(part) : SGSingMashupIsNext(part)) ? UIColor.whiteColor : lit
+                     half:mixed && SGSingMashupLies(part) ? UIColor.whiteColor : nil settled:on && SGSingMashupSettled(part)];
         _parts[i].volume = SGSingMashupVolume(part);
         CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
-        if (fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
+        if (!_splits && fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
     }
 }
 
@@ -1151,27 +1449,119 @@ static UIControl *addControl(void) {
     [self openParts:!_open];
 }
 
+// The disc comes apart: each part starts as the disc itself, over it and with its cover, and flies to its place, its cover going over into
+// that of the song it is of; and the four run together into it again.
 - (void)openParts:(BOOL)open {
     if (open == _open) return;
     _open = open;
     if (!open) [self soloNone];
     _fold.glyph.tintColor = open ? SGRPlayerLitColor() : SGRPrimary();
-    for (SGRStemPart *part in _parts) {
-        part.hidden = NO;
-        if (open && !SGRReduceMotion()) part.transform = CGAffineTransformMakeScale(0.6, 0.6);
+    const BOOL fresh = open && !_splits;
+    if (fresh) {
+        for (SGRStemPart *part in _parts) {
+            // By how it was left the last time: seen from the next frame on as the disc it comes out of.
+            part.disc.song = _discs[SGSingMashupIsNext((SGSingMixPart)[_parts indexOfObject:part]) && _two ? 1 - _main : _main].song;
+            part.ring.color = part.disc.song.tint;
+            [part setTold:NO animated:NO];
+            part.alpha = 1;
+        }
     }
-    SGRAnimateLayout(self, ^{
-        for (SGRStemPart *part in self->_parts) part.transform = CGAffineTransformIdentity;
-        [self draw];
-    }, nil);
-    SGRAnimate(SGRMotionFade, ^{
-        for (SGRStemPart *part in self->_parts) part.alpha = open ? 1 : 0;
-    }, ^(BOOL finished) {
-        if (self->_open) return;
-        for (SGRStemPart *part in self->_parts) part.hidden = YES;
-    });
+    for (NSInteger i = 0; i < kSGSingMixParts; i++) {
+        if (fresh) _split[i] = (Spring){0};
+        _split[i].to = open ? 1 : 0;
+        _waits[i] = kAfterEach * (open ? i : kSGSingMixParts - 1 - i);
+        _parts[i].hidden = NO;
+        if (!open) [_parts[i] setTold:NO animated:YES];   // the names first
+    }
+    _splits = YES;
+    if (SGRReduceMotion() || !self.window || _stage < 1) {
+        [self settleParts];
+        [self showControls];
+        return;
+    }
+    [self drawSplit];
     [self showControls];
     [self showRims];
+    if (_link) return;
+    // repeats: the parts are drawn by hand from their springs, as the discs are; ends when they are at rest, or the deck leaves its window
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+// On their way for so many seconds; whether they still move.
+- (BOOL)splitOn:(double)seconds {
+    BOOL moves = NO;
+    for (NSInteger i = 0; i < kSGSingMixParts; i++) {
+        double left = seconds;
+        if (_waits[i] > 0) {
+            const double waits = MIN(_waits[i], left);
+            _waits[i] -= waits, left -= waits;
+            moves = YES;
+            if (left <= 0) continue;
+        }
+        // In hundredths of a point, for the spring to come to rest as one of points does.
+        Spring scaled = {_split[i].at * 200, _split[i].speed * 200, _split[i].to * 200};
+        moves = springOn(&scaled, left) || moves;
+        _split[i].at = scaled.at / 200, _split[i].speed = scaled.speed / 200;
+    }
+    if (moves) [self drawSplit];
+    else [self settleParts];
+    return moves;
+}
+
+// Where they were going to, at once.
+- (void)settleParts {
+    _splits = NO;
+    _goo[0].hidden = _goo[1].hidden = YES;
+    for (NSInteger i = 0; i < kSGSingMixParts; i++) {
+        _split[i] = (Spring){_open ? 1 : 0, 0, _open ? 1 : 0};
+        _waits[i] = 0;
+        SGRStemPart *part = _parts[i];
+        part.transform = CGAffineTransformIdentity;
+        part.center = _homes[i];
+        part.hidden = !_open;
+        part.ring.alpha = 1;
+        [part setTold:_open animated:_open];
+    }
+    [self showDiscs:!_open];
+    [self showRims];
+}
+
+- (void)drawSplit {
+    const NSInteger other = 1 - _main;
+    const CGFloat side = MAX(1, _parts[0].bounds.size.width);
+    CGMutablePathRef held[2] = {CGPathCreateMutable(), CGPathCreateMutable()};
+    double most = 0;
+    for (NSInteger i = 0; i < kSGSingMixParts; i++) most = MAX(most, _split[i].at);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (NSInteger i = 0; i < kSGSingMixParts; i++) {
+        SGRStemPart *part = _parts[i];
+        const double t = _split[i].at;
+        const NSInteger from = _two && part.disc.song == _discs[other].song ? other : _main;
+        const CGPoint out = CGPointMake(_where[from].x.at, _where[from].y.at);
+        const CGFloat radius = MAX(2, _where[from].r.at), scale = MAX(0.05, (2 * radius / side) * (1 - t) + t);
+        const CGPoint at = CGPointMake(out.x + (_homes[i].x - out.x) * t, out.y + (_homes[i].y - out.y) * t);
+        part.center = at;
+        part.transform = CGAffineTransformMakeScale(scale, scale);
+        // Four rings in one place would be a tangle: each has its own once it is by itself.
+        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1));
+        if (_open && t > kNamed && !part.told) [part setTold:YES animated:YES];
+        // What it leaves behind shrinks as it goes, and holds on to it for a while.
+        const CGFloat left = radius * MAX(0, 1 - 1.5 * t);
+        UIBezierPath *neck = left > 3 ? neckOf(out, left, at, side / 2 * scale) : nil;
+        // Twice, for what runs the other way round than the circle not to cut a gap out of it.
+        for (int k = 0; neck && k < 2; k++) CGPathAddPath(held[from], NULL, neck.CGPath);
+        if (left > 1) CGPathAddEllipseInRect(held[from], NULL, CGRectMake(out.x - left, out.y - left, 2 * left, 2 * left));
+    }
+    for (int i = 0; i < 2; i++) {
+        _goo[i].path = held[i];
+        _goo[i].fillColor = (_discs[i].song.tint ?: SGRSolidGlassFill()).CGColor;
+        _goo[i].hidden = most > 0.95;
+    }
+    [CATransaction commit];
+    CGPathRelease(held[0]);
+    CGPathRelease(held[1]);
 }
 
 #pragma mark what it does
@@ -1347,8 +1737,20 @@ static id<SPTPlayer> player(void) {
 
 - (void)faded:(UIPanGestureRecognizer *)pan {
     const NSInteger other = 1 - _main;
-    if (pan.state == UIGestureRecognizerStateBegan) _fadedFrom = SGSingMashupFader();
-    if (pan.state != UIGestureRecognizerStateBegan && pan.state != UIGestureRecognizerStateChanged) return;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _fadedFrom = SGSingMashupFader();
+        _faded++;
+        if (!_open) [self showSlot:YES];
+    }
+    if (pan.state != UIGestureRecognizerStateBegan && pan.state != UIGestureRecognizerStateChanged) {
+        const NSUInteger faded = _faded;
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            SGRStemDeck *deck = weakSelf;
+            if (deck && deck->_faded == faded) [deck showSlot:NO];
+        });
+        return;
+    }
     // Along the line from the one disc to the other.
     const double x = _where[other].x.to - _where[_main].x.to, y = _where[other].y.to - _where[_main].y.to, far = fmax(1, hypot(x, y));
     const CGPoint by = [pan translationInView:self];
@@ -1356,8 +1758,11 @@ static id<SPTPlayer> player(void) {
     if (fabs(place) < 0.08) place = 0;
     const double was = SGSingMashupFader();
     if (place == was) return;
-    if (place == 0 || fabs(place) == 1) [_feedback selectionChanged];
+    // A tick at each of its dots.
+    const double steps = (kSteps - 1) / 2.0;
+    if (lround(place * steps) != lround(was * steps)) [_feedback selectionChanged];
     SGSingMashupSetFader(place);
+    [self showTitle];
     [self aim:YES];
     [self draw];
 }
@@ -1489,22 +1894,22 @@ static void hideCovers(BOOL hide) {
     if (list && list.alpha != 0) list.alpha = 0;
 }
 
-// The colors behind, dark enough that the discs are all there is to see; under the header, which it leaves as it is.
-static UIView *sg_shade;
+// The light behind, over the colors that drift there; under the header, which it leaves as it is.
+static SGRStemField *sg_light;
 
-static void shade(BOOL on) {
+static void light(BOOL on) {
     if (!on) {
-        [sg_shade removeFromSuperview];
+        [sg_light removeFromSuperview];
         return;
     }
-    if (!sg_shade) {
-        sg_shade = [UIView new];
-        sg_shade.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.62];
-        sg_shade.userInteractionEnabled = NO;
-    }
-    if (sg_shade.superview != sg_host) [sg_host insertSubview:sg_shade atIndex:0];
+    if (!sg_light) sg_light = [[SGRStemField alloc] initWithFrame:CGRectZero];
+    if (sg_light.superview != sg_host) [sg_host insertSubview:sg_light atIndex:0];
     CGRect all = CGRectInset(sg_host.bounds, 0, -200);
-    if (!CGRectEqualToRect(sg_shade.frame, all)) sg_shade.frame = all;
+    if (!CGRectEqualToRect(sg_light.frame, all)) sg_light.frame = all;
+}
+
+NSString *SGRPlayerStemsNext(void) {
+    return SGSingMashupGoingTo() ?: SGSingMashupBaseTrack() ?: SGURIString(coming().firstObject.URI);
 }
 
 void SGRPlayerStemsLayout(UIView *host) {
@@ -1515,7 +1920,7 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (deck.superview) {
             hideCovers(NO);
             [deck removeFromSuperview];
-            shade(NO);
+            light(NO);
             SGRPlayerStemsFade(NO);
         }
         if (SGSingMashupNow() == SGSingMashupOff) SGRPlayerFieldHoldArtwork(nil, nil);
@@ -1548,7 +1953,8 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (!SGRPlayerClean() && sg_host.subviews.lastObject != deck) [sg_host bringSubviewToFront:deck];
     }
     hideCovers(YES);
-    shade(YES);
+    light(YES);
+    if (deck.field != sg_light) deck.field = sg_light, [deck setNeedsLayout];
     [deck setBare:SGRPlayerClean()];
 }
 

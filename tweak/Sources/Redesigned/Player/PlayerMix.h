@@ -39,14 +39,33 @@ void SGRPlayerMixLevelChanged(void);
 void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
 // The stem mode's button for the header (PlayerMashup.m), its taps its own.
 SGRGlyphButton *SGRPlayerMakeMashupButton(void);
+CGFloat SGRPlayerMashupButtonWidth(UIView *button);   // with its word, for whoever places it
 UIImage *SGRMashupSign(void);                  // the two circles that cross, a template
 // The stem mode's bar (PlayerStemBar.m): the song's stretch, with the next song's cover where that one comes in. Told where the
 // sound is ten times a second.
 @interface SGRStemBar : UIView <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIImage *nextCover;
 @property (nonatomic, copy) NSString *nextName;   // nil with no next song: no mark
-@property (nonatomic, strong) UIColor *nextColor;
+// The capsule that says what comes: a tap on it has the next song come in now, a finger that rests on it has this one stay.
+@property (nonatomic, copy) void (^onJump)(void);
+@property (nonatomic, copy) void (^onStay)(void);
 - (void)showBar:(SGSingStemBar)bar paused:(BOOL)paused;
+@end
+// Round a disc (PlayerStemRing.m): a halo in the cover's color and a ring of spikes, about the view's own center. `low` and `high`, the bands
+// of the sound it shows (SGRSpectrum.h).
+@interface SGRStemRing : UIView
+- (instancetype)initWithSpikes:(NSInteger)count low:(NSInteger)low high:(NSInteger)high;
+@property (nonatomic, strong) UIColor *color;
+@property (nonatomic) CGFloat radius;   // the disc's
+// The bands from 0 to 1 (SGRStemBands), NULL for none; how loud what it is of is, 0 to 1; and how much of both shows. Answers that loudness as
+// it is drawn: up at once, down slowly.
+- (float)showBands:(const float *)bands loud:(float)loud strength:(float)strength seconds:(double)seconds;
+@end
+float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them
+// Behind the discs: the song's color as a light from where its disc is, and the next song's over it as that takes over. `share`, this one's.
+@interface SGRStemField : UIView
+- (void)showColor:(UIColor *)color next:(UIColor *)next share:(double)share;
+- (void)lightFrom:(CGPoint)center;
 @end
 // The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
 // put away while the lyrics are open; and looked at again.
@@ -58,6 +77,7 @@ void SGRPlayerStemsRefresh(void);
 CGRect SGRPlayerStemsDiscIn(UIView *view);
 void SGRPlayerStemsSetDiscHidden(BOOL hidden);
 void SGRPlayerStemsToggleParts(void);
+NSString *SGRPlayerStemsNext(void);     // the URI of the song it goes to next, nil with none in the queue
 // Its options (PlayerStemOptions.m): transition, key, beat, and the parts of a mashup.
 void SGRPlayerStemOptionsPresent(UIView *anchor);
 @class SGModRow;
