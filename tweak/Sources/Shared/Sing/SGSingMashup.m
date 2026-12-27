@@ -742,11 +742,12 @@ static SGSingPair pairNow(void) {
 static SGSingWindow windowNow(NSInteger how) {
     NSString *next = nextOne();
     const BOOL clip = clipOf(next).heard, outline = sg_outlines[sg_uri ?: @""] != nil, another = next != sg_windowFor && ![next isEqualToString:sg_windowFor];
-    const BOOL same = sg_window.known && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
+    const double told = sg_window.known && sg_song.known && sg_window.period > 0 ? sg_window.period / sg_song.period : 1;
+    const BOOL same = sg_window.known && told < 1.2 && told > 0.83 && sg_window.how == how && sg_window.song == sg_song.known && sg_window.looks == sg_song.looks && sg_window.clip == clip && sg_window.outline == outline && !another;
     const BOOL made = sg_window.known && sg_window.how == how && (sg_auto || sg_now != SGSingStemAlone || (!another && (sg_bed || sg_bedMaking)));
     if (made && !same && !sg_auto && sg_now == SGSingStemAlone && sg_song.known && sg_window.period > 0) {
         // Told to go at half the beats, or twice, or in threes, since it was made: as long as it was in seconds, not in bars.
-        const double times = sg_window.period / sg_song.period;
+        const double times = told;
         if (times > 1.2 || times < 0.83) {
             SGSingWindow *window = &sg_window.window;
             window->shared = MAX(2, (int)lround(window->shared * times)), window->alone = MAX(2, (int)lround(window->alone * times)), window->phrase = MAX(2, (int)lround(window->phrase * times));
@@ -1000,6 +1001,19 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, double *joins) {
                 if (out < 1 && gives < drops && spare->sound[c] && i >= spare->from && i < spare->from + spare->frames) sum += (1 - out) * spare->sound[c][i - spare->from];
                 if (sum != 0) voice[c][i] = packed((voice[c][i] + sum) * (1.0f / kSGSingLoopScale));
             }
+        }
+        if (gives < drops) {
+            // TEMPORARY
+            NSMutableString *t = [NSMutableString string];
+            for (double at = gives; at + 0.25 * sg_rate < drops && spare->sound[0]; at += 0.25 * sg_rate) {
+                float a = 0, b = 0, s = 0, v = 0;
+                for (uint64_t i = (uint64_t)at; i < (uint64_t)(at + 0.25 * sg_rate); i++) {
+                    if (i >= spare->from && i < spare->from + spare->frames) a += (spare->sound[0][i - spare->from] * (1.0f / kSGSingLoopScale) - a) * 0.02f, b += (a - b) * 0.02f, s += b * b;
+                    v += voice[0][i] * (1.0f / kSGSingLoopScale) * voice[0][i] * (1.0f / kSGSingLoopScale);
+                }
+                [t appendFormat:@" %.0f/%.0f", 10 * log10(s / (0.25 * sg_rate) + 1e-9), 10 * log10(v / (0.25 * sg_rate) + 1e-9)];
+            }
+            SGLog(@"stems: TEMP spare from %llu, %llu frames, gives %.0f drops %.0f:%@", spare->from, spare->frames, gives, drops, t);
         }
         if (gives < drops) SGLog(@"stems: what this song keeps is there to %.1f s before its end, and the next one's own from there on", (drops - gives) / sg_rate);
     }

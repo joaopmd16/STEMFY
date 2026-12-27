@@ -39,7 +39,9 @@ typedef struct {
     float cells[16 * kSGSingLowBars];
     int bars;
     float strong;             // of the bars that have the most of it
-    short from[2 * kSGSingLowBars];   // for each half of a bar, the one its bass is taken from (SGSingLowsFill): itself, but for a hole
+    short from[4 * kSGSingLowBars];   // for each beat, the one its bass is taken from (SGSingLowsFill): itself, but for a hole
+    float cell;               // a sixteenth, in seconds
+    float hits[4 * kSGSingLowBars];   // for each beat, how much of it is its drums'
     bool filled;
 } SGSingLows;
 void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows);
@@ -47,7 +49,7 @@ void SGSingLowsOf(SGSingClip *clip, double first, double own, SGSingLows *lows);
 // and round.
 float SGSingLowsWorst(const SGSingLows *lows, int bar, int count, int *gap);
 // The halves of a bar that have no low end are given the bass of ones that do, the same half of the nearest bar at the same place of four where
-// there is one: a loop of a song whose bass rests for some bars has it all the way so. False with none anywhere.
+// there is one: a loop of a song whose bass rests for some bars has it all the way so. Then a beat that is struck is put where it would still be without for a second or so. False with none anywhere.
 bool SGSingLowsFill(SGSingLows *lows);
 // That, laid into the clip's bass, `into`, by the same first bar and beat.
 void SGSingLowsLay(const SGSingLows *lows, SGSingClip *clip, double first, double own, float *const into[2]);
