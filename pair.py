@@ -1,6 +1,6 @@
 import json,sys,urllib.request,urllib.parse,subprocess,numpy as np,os,re
 out=sys.argv[1]; os.makedirs(out,exist_ok=True)
-want=[('Eu vs Me','Yunk Vino'),('US!','Yunk Vino')]
+want=[(sys.argv[2],'Yunk Vino'),(sys.argv[3],'Yunk Vino')]
 get=lambda u:urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0'}),timeout=30).read()
 import torch
 from demucs.pretrained import get_model

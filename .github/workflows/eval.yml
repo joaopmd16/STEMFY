@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
+        with: {ref: daff37f4b0769c1f31ee43b63ab492f98aab9b9b, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
+        with: {ref: daff37f4b0769c1f31ee43b63ab492f98aab9b9b, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -54,7 +54,7 @@ jobs:
           one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
           one main; (one groove) & one texture; wait
           (one clean) & (one loud) & one modes; wait
-          one holes
+          (one holes) & ./stems holes both > both.txt 2>&1; wait; sed "s/^/STEMS both: /" both.txt
           cat main.txt groove.txt texture.txt clean.txt loud.txt modes.txt holes.txt
   prep:
     runs-on: ubuntu-latest
@@ -66,12 +66,12 @@ jobs:
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
         id: p
-        with: {path: pair, key: pair-1, enableCrossOsArchive: true}
+        with: {path: pairs, key: pairs-2, enableCrossOsArchive: true}
       - if: steps.p.outputs.cache-hit != 'true'
         run: |
           which ffmpeg || (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg) >/dev/null
           pip install -q "torch==2.7.0" "torchaudio==2.7.0" --index-url https://download.pytorch.org/whl/cpu; pip install -q demucs librosa "numpy<2.4" certifi 2>&1 | tail -3
-          python tools/pair.py "$PWD/pair" 2>&1 | grep -E "PAIR|Error|error"; test -s pair/1.b
+          (python tools/pair.py "$PWD/pairs/a" "Eu vs Me" "US!"; python tools/pair.py "$PWD/pairs/b" "Passado" "Vida Nova") 2>&1 | grep -E "PAIR|Error|error"; test -s pairs/a/1.b && test -s pairs/b/1.b
   pair:
     runs-on: macos-15-intel
     needs: prep
@@ -80,19 +80,37 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: d84bd51bf3fd42c46f03465c954c433d1c2224c4, persist-credentials: false, path: src}
+        with: {ref: daff37f4b0769c1f31ee43b63ab492f98aab9b9b, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
-        with: {ref: 'f760435240e00f7df3d0312dc2ef97bb1a930dd6', fetch-depth: 1, persist-credentials: false, path: was}
+        with: {ref: 'd84bd51bf3fd42c46f03465c954c433d1c2224c4', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
       - uses: actions/cache/restore@v4
-        with: {path: pair, key: pair-1, enableCrossOsArchive: true, fail-on-cache-miss: true}
+        with: {path: pairs, key: pairs-2, enableCrossOsArchive: true, fail-on-cache-miss: true}
       - uses: actions/cache@v4
         with: {path: model, key: beat-1}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
-          P=$PWD/pair; W=$PWD
+          P=$PWD/pairs; W=$PWD
           cd $W/src/harness/sing/build/stems
-          (./stems pair "$P" > short.txt 2>&1) & (./stems pair "$P" full > full.txt 2>&1) & ./stems pair "$P" long > long.txt 2>&1; wait
-          sed "s/^/STEMS pair: /" short.txt; sed "s/^/STEMS pairlong: /" long.txt; sed "s/^/STEMS pairfull: /" full.txt
-          cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems; ./stems pair "$P" full 2>&1 | sed "s/^/STEMS before: /"
+          (./stems pair "$P/a" > a.txt 2>&1) & ./stems pair "$P/b" > b.txt 2>&1; wait
+          (./stems pair "$P/a" full > af.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1; wait
+          for k in a b af bf; do sed "s/^/STEMS new-$k: /" $k.txt; done
+          cp $W/src/harness/sing/stems/main.m $W/was/harness/sing/stems/; $W/was/harness/sing/stems/build.sh $W/model; cd $W/was/harness/sing/build/stems
+          (./stems pair "$P/b" > b.txt 2>&1) & ./stems pair "$P/b" full > bf.txt 2>&1; wait
+          for k in b bf; do sed "s/^/STEMS was-$k: /" $k.txt; done
+  deck:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: daff37f4b0769c1f31ee43b63ab492f98aab9b9b, persist-credentials: false, path: src}
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
+          test -x src/harness/stem-deck/build/StemDeck.app/StemDeck
+          U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for r in sorted(d, reverse=True) if "iOS-26" in r for x in d[r] if x["name"].startswith("iPhone 17 Pro") or x["name"].startswith("iPhone 16 Pro")][0])')
+          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
+          src/harness/stem-deck/shots.sh "$U" "$PWD/shots" | tail -5
+          tail -5 shots/log.txt
+          cd shots; for f in *.jpg; do sips -Z 700 -s formatOptions 45 "$f" >/dev/null 2>&1; echo "SHOT $f $(base64 -i "$f" | tr -d '\n')"; done
