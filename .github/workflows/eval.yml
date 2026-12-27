@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 693c9df6f4494923f000872d869eec082b3814e5, persist-credentials: false, path: src}
+        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 693c9df6f4494923f000872d869eec082b3814e5, persist-credentials: false, path: src}
+        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -52,8 +52,20 @@ jobs:
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
           one() { if [ "$1" = main ]; then ./stems main.wav; else ./stems "$1" "$1.wav"; fi 2>&1 | sed "s/^/STEMS $1: /" > "$1.txt"; }
-          (one slow) & (one loads) & one main; wait
-          (one begins) & (one clean) & one noclip; wait
-          (one held) & (one groove) & one texture; wait
-          (one hands) & (one loud) & one modes; wait
-          cat main.txt slow.txt loads.txt noclip.txt held.txt begins.txt clean.txt hands.txt groove.txt texture.txt loud.txt modes.txt
+          (one loud) & (one clean) & one main; wait
+          cat main.txt clean.txt loud.txt
+  deck:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: 2e8cad02c16d2a4adaab6ada77627e9e5bc4946b, persist-credentials: false, path: src}
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
+          test -x src/harness/stem-deck/build/StemDeck.app/StemDeck
+          U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for r in sorted(d, reverse=True) if "iOS-26" in r for x in d[r] if x["name"].startswith("iPhone 17 Pro") or x["name"].startswith("iPhone 16 Pro")][0])')
+          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
+          src/harness/stem-deck/shots.sh "$U" "$PWD/shots" | tail -5
+          tail -5 shots/log.txt
+          cd shots; for f in *.jpg; do sips -Z 700 -s formatOptions 45 "$f" >/dev/null 2>&1; echo "SHOT $f $(base64 -i "$f" | tr -d '\n')"; done
