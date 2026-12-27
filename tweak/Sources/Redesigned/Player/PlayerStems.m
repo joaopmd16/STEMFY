@@ -40,8 +40,8 @@ static const NSTimeInterval kHold = 0.22, kLook = 0.1;
 static const NSUInteger kMostComing = 4;
 // The discs' radii as shares of the stage: alone, one of two at least and how much its share adds, held, and the third's.
 static const CGFloat kAlone = 0.225, kLeast = 0.128, kGrows = 0.098, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
-// How long after another each of the parts leaves the disc, and by when their names are there.
-static const double kAfterEach = 0.035, kNamed = 0.42;
+// How long after another each of the parts leaves the disc, and how near its place it is as its name comes up.
+static const double kAfterEach = 0.035, kNamed = 0.94;
 enum { kSteps = 9 };   // the fader's
 // Where the rows are, as shares of the player's height.
 static const CGFloat kNameRow = 0.660, kGlyphRow = 0.746, kBarRow = 0.806, kPlayRow = 0.925;
@@ -330,6 +330,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 - (void)setRim:(UIColor *)color half:(UIColor *)half settled:(BOOL)settled;
 // Its rim, its symbol and its name, which are not there while it flies.
 - (void)setTold:(BOOL)told animated:(BOOL)animated;
+@property (nonatomic, readonly) BOOL told;
 @property (nonatomic, readonly) SGRStemRing *ring;
 // As the part sounds, 0 to 1: a little larger, its ring longer and its light brighter.
 - (void)soundLoud:(float)loud bands:(const float *)bands strength:(float)strength seconds:(double)seconds;
@@ -342,7 +343,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     CAShapeLayer *_half;   // the half of the rim that is of the other song
     UIImageView *_glyph;
     UILabel *_name;
-    BOOL _held, _turning, _told;
+    BOOL _held, _turning;
     CGFloat _beats;
     CGFloat _from;       // where the finger was, and how loud it was, as it began to turn it
     float _was;
@@ -625,7 +626,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     NSArray<UILabel *> *_captions;      // under the glyphs
     UIView *_slot, *_dots;              // the fader's way between two discs
     BOOL _fading;
-    NSUInteger _opened, _faded;         // _faded counts the fader's uses, for the last of them to put it away
+    NSUInteger _faded;                  // counts the fader's uses, for the last of them to put it away
     NSMutableDictionary<NSString *, NSNumber *> *_saved;   // of the songs Spotify was at: whether each is saved
     unsigned _soloed;                   // the parts under a finger, a bit each
     SGSingStemPhase _phase;
@@ -1413,7 +1414,7 @@ static UIControl *addControl(void) {
 }
 
 - (void)showRims {
-    if (!_open || _splits) return;
+    if (!_open) return;
     UIColor *lit = SGRPlayerLitColor();
     BOOL mixed = _phase != SGSingStemAlone;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
@@ -1424,7 +1425,7 @@ static UIControl *addControl(void) {
                      half:mixed && SGSingMashupLies(part) ? UIColor.whiteColor : nil settled:on && SGSingMashupSettled(part)];
         _parts[i].volume = SGSingMashupVolume(part);
         CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
-        if (fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
+        if (!_splits && fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
     }
 }
 
@@ -1465,15 +1466,7 @@ static UIControl *addControl(void) {
     }
     [self drawSplit];
     [self showControls];
-    if (open) {
-        const NSUInteger opened = ++_opened;
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kNamed * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            SGRStemDeck *deck = weakSelf;
-            if (!deck || !deck->_open || deck->_opened != opened) return;
-            for (SGRStemPart *part in deck->_parts) [part setTold:YES animated:YES];
-        });
-    }
+    [self showRims];
     if (_link) return;
     // repeats: the parts are drawn by hand from their springs, as the discs are; ends when they are at rest, or the deck leaves its window
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
@@ -1512,6 +1505,7 @@ static UIControl *addControl(void) {
         part.transform = CGAffineTransformIdentity;
         part.center = _homes[i];
         part.hidden = !_open;
+        part.ring.alpha = 1;
         [part setTold:_open animated:_open];
     }
     [self showDiscs:!_open];
@@ -1535,6 +1529,9 @@ static UIControl *addControl(void) {
         const CGPoint at = CGPointMake(out.x + (_homes[i].x - out.x) * t, out.y + (_homes[i].y - out.y) * t);
         part.center = at;
         part.transform = CGAffineTransformMakeScale(scale, scale);
+        // Four rings in one place would be a tangle: each has its own once it is by itself.
+        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1));
+        if (_open && t > kNamed && !part.told) [part setTold:YES animated:YES];
         // What it leaves behind shrinks as it goes, and holds on to it for a while.
         const CGFloat left = radius * MAX(0, 1 - 1.5 * t);
         UIBezierPath *neck = left > 3 ? neckOf(out, left, at, side / 2 * scale) : nil;

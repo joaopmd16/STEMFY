@@ -84,7 +84,7 @@ UIImage *SGRNowPlayingArtwork(NSString **trackURI, NSString **identity) { return
 
 #pragma mark - the mashup, by hand
 
-static struct { SGSingStemPhase phase; BOOL hand; double at, mark, to; unsigned next, lies, gone; double fader; int will[4]; } sg = {SGSingStemAlone, NO, 9, 33.8, 49.8, 0, 0, 0, 0, {-1, -1, -1, -1}};
+static struct { SGSingStemPhase phase; BOOL hand; double at, mark, to; unsigned next, lies, gone; double fader; int will[4]; } sg = {SGSingStemAlone, NO, 1, 33.8, 49.8, 0, 0, 0, 0, {-1, -1, -1, -1}};
 static CFTimeInterval sg_since;
 NSNotificationName const SGSingMashupDidChangeNotification = @"harness.mashup";
 static void tell(void) { [NSNotificationCenter.defaultCenter postNotificationName:SGSingMashupDidChangeNotification object:nil]; }
@@ -221,11 +221,13 @@ void SGUndressPageBar(UIViewController *page) {}
         [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
     }];
     NSString *folder = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    [UIImageJPEGRepresentation(shot, 0.6) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%05.2f-%@.jpg", now() - _began, what]] atomically:YES];
+    [UIImageJPEGRepresentation(shot, 0.6) writeToFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%05.2f-%@.jpg", now() - _began - kReady, what]] atomically:YES];
 }
 
+// The covers are made a while after launch, on a busy Mac a long one.
+static const double kReady = 8;
 - (void)at:(double)seconds do:(void (^)(void))does {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), does);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((seconds < 1 ? seconds : seconds + kReady) * NSEC_PER_SEC)), dispatch_get_main_queue(), does);
 }
 
 - (void)at:(double)seconds shoot:(NSString *)what { [self at:seconds do:^{ [self shoot:what]; }]; }

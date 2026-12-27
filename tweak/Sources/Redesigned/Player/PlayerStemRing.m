@@ -43,6 +43,7 @@ static UIImage *lightImage(void) {
     _count = MIN(count, 128), _low = low, _high = MIN(high, SGRSpectrumBands - 1);
     _halo = [[UIImageView alloc] initWithImage:lightImage()];
     _halo.alpha = 0.5;
+    _halo.center = CGPointZero;   // the view has no size: all of it lies about its own center
     [self addSubview:_halo];
     _spikes = [CAShapeLayer layer];
     _spikes.fillColor = nil;

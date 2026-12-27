@@ -6,7 +6,7 @@ OUT=$(dirname "$0")/build
 ARCH=$(uname -m)
 rm -rf "$OUT"; mkdir -p "$OUT/StemDeck.app"
 P="$SRC"/Redesigned/Player
-xcrun -sdk iphonesimulator clang -target "$ARCH"-apple-ios17.0-simulator -fobjc-arc -g -O0 -DSG_HARNESS=1 -DSG_VERSION='"x"' \
+xcrun -sdk iphonesimulator clang -target "$ARCH"-apple-ios17.0-simulator -fobjc-arc -g -O2 -DSG_HARNESS=1 -DSG_VERSION='"x"' \
     -I"$SRC" -I"$P" -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" -Wno-deprecated-declarations \
     "$(dirname "$0")/main.m" "$(dirname "$0")/../scene.m" \
     "$P"/PlayerStems.m "$P"/PlayerStemBar.m "$P"/PlayerStemRing.m "$P"/PlayerStemOptions.m "$P"/PlayerStemStrategy.m "$P"/PlayerMashup.m \

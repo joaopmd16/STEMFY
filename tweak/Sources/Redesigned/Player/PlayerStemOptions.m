@@ -52,10 +52,9 @@ static NSArray<SGModSection *> *sectionsOf(Tab tab);
         list.transform = CGAffineTransformIdentity;
         before.transform = CGAffineTransformMakeTranslation(-side, 0);
     } completion:nil];
-    SGRAnimate(SGRMotionFade, ^{
-        list.alpha = 1;
-        before.alpha = 0;
-    }, ^(BOOL finished) { [before removeFromSuperview]; });
+    // The one is gone before the other is there to be read: the two at once are a tangle of lines.
+    [UIView animateWithDuration:0.11 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{ before.alpha = 0; } completion:^(BOOL finished) { [before removeFromSuperview]; }];
+    [UIView animateWithDuration:0.24 delay:0.08 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{ list.alpha = 1; } completion:nil];
 }
 
 - (void)close {

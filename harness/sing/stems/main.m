@@ -790,15 +790,15 @@ int main(int argc, char **argv) {
             const double bar = 240 / kSongs[1].bpm, entry = entryOf(1), was = 240 / kSongs[0].bpm;
             levels(sg_loud ? "loud:" : "keeps:", entry - 20, entry + 24);
             // From half a second to the next, over the way over and the bars after it, no step up or down that is heard as one.
-            double deepest = 0, highest = 0, usual = levelOf(entry - 8 * bar, 4 * bar);
+            double deepest = 0, highest = 0, usual = levelOf(entry - 6 * bar, 4 * bar), alone = levelOf(entry - 16 - 5 * was, 4 * was);
             for (double t = entry - 7 * bar; t < entry + 8 * bar; t += bar / 4) {
                 const double here = levelOf(t, bar / 2) - usual;
                 deepest = fmin(deepest, here);
-                if (t < entry + bar) highest = fmax(highest, here);
+                if (t < entry + bar) highest = fmax(highest, here + usual - alone);
             }
-            printf("the next song came in at %.1f s, its first bar at %.1f; against the bars before, it is %.1f dB there and %.1f a while after, the quietest half bar %.1f\n", sg_joined[1], entry, levelOf(entry, bar) - usual, levelOf(entry + 9 * bar, bar) - usual, deepest);
+            printf("the next song came in at %.1f s, its first bar at %.1f; against the song alone, it is %.1f dB there and %.1f a while after; against the bars before, the quietest half bar %.1f\n", sg_joined[1], entry, levelOf(entry, bar) - alone, levelOf(entry + 9 * bar, bar) - alone, deepest);
             bad += sg_joined[1] < 20 || deepest < -9 || highest > 5;
-            if (sg_loud) bad += levelOf(entry, bar) - usual > 3.5 || levelOf(entry + 9 * bar, bar) - levelOf(entry, bar) < 1.5;
+            if (sg_loud) bad += levelOf(entry, bar) - alone > 3.5 || levelOf(entry + 9 * bar, bar) - levelOf(entry, bar) < 1.5;
             // How much of the old song is there, bar for bar back from the entry: what it keeps is there to the last bar, and gone in the next.
             double whole = 0, shares[8] = {0}, after = 0;
             for (double t = 6; t < 10; t += 0.004) whole = fmax(whole, tone((long)(t * kRate), kSongs[0].tone));
