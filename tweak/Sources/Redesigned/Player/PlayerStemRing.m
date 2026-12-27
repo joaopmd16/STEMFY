@@ -1,7 +1,8 @@
 // What the stem mode's discs have round them (PlayerStems.m), and the field behind them.
 //
-//     The edge     what the cover has at its edge runs on outward in fine rays, in its own colors: two pictures of that (PlayerStems.m makes
-//                  them), a short one that is always there and a long one that comes with the sound, each a little larger the louder it is
+//     The edge     the cover drawn out of its edge along every radius, as a zoom does: two pictures of that (PlayerStems.m makes them), a
+//                  short one that is always there and a long one that comes with the sound, each a little larger the louder it is. They lie
+//                  over the disc, which has no line where it ends
 //     The field    three soft patches of the cover's main colors that drift and change their shape, over a dark one of the first; those of
 //                  the next song come through in their place, one after the other, as that song takes over
 //
@@ -33,6 +34,27 @@ static UIImage *lightImage(void) {
     return light;
 }
 
+// The halo: nothing over the disc, whose edge is at two thirds of it, and from there out as the light above.
+static UIImage *haloImage(void) {
+    static UIImage *halo;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const CGFloat side = 240;
+        UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            NSArray *colors = @[(id)[UIColor colorWithWhite:1 alpha:0].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.42].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.32].CGColor,
+                                (id)[UIColor colorWithWhite:1 alpha:0.09].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+            const CGFloat at[] = {0.58, 0.67, 0.72, 0.86, 1};
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, at);
+            CGContextDrawRadialGradient(context.CGContext, gradient, CGPointMake(side / 2, side / 2), 0, CGPointMake(side / 2, side / 2), side / 2, 0);
+            CGGradientRelease(gradient);
+            CGColorSpaceRelease(space);
+        }];
+        halo = [drawn imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    });
+    return halo;
+}
+
 @implementation SGRStemRing {
     UIImageView *_halo, *_edges[2];
     float _loud;
@@ -42,13 +64,14 @@ static UIImage *lightImage(void) {
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO;
-    _halo = [[UIImageView alloc] initWithImage:lightImage()];
+    _halo = [[UIImageView alloc] initWithImage:haloImage()];
     _halo.center = CGPointZero;   // the view has no size: all of it lies about its own center
     [self addSubview:_halo];
     for (int i = 0; i < 2; i++) {
         _edges[i] = [UIImageView new];
         _edges[i].center = CGPointZero;
-        [self addSubview:_edges[i]];
+        // The long one lies under the short one.
+        [self insertSubview:_edges[i] aboveSubview:_halo];
     }
     self.color = nil;
     [self draw];

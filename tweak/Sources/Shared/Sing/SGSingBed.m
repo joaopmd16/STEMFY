@@ -105,13 +105,22 @@ bool SGSingLowsFill(SGSingLows *lows) {
     if (!some) return false;
     float cells[16 * kSGSingLowBars];
     memcpy(cells, lows->cells, sizeof cells);
+    // How long each bar is without, played over and over: one struck once and let go is no better than none for the next bar.
+    int rest[kSGSingLowBars], shortest = 16;
     for (int bar = 0; bar < lows->bars; bar++) {
-        if (has[2 * bar] && has[2 * bar + 1]) continue;
+        int run = 0;
+        rest[bar] = 0;
+        for (int i = 0; i < 32; i++) run = cells[16 * bar + i % 16] < 0.15f * lows->strong ? run + 1 : 0, rest[bar] = MAX(rest[bar], MIN(run, 16));
+        if (has[2 * bar] && has[2 * bar + 1]) shortest = MIN(shortest, rest[bar]);
+    }
+    const int most = MAX(4, shortest + 1);
+    for (int bar = 0; bar < lows->bars; bar++) {
+        if (has[2 * bar] && has[2 * bar + 1] && rest[bar] <= MAX(6, most)) continue;
         // A whole bar of it first, for what is played in it to stay together; else each half by itself.
         int best = -1, least = INT32_MAX;
         for (int k = 0; k < lows->bars; k++) {
             const int far = abs(k - bar), apart = far + (far % 4 ? 40 : 0) + (far % 2 ? 40 : 0);
-            if (has[2 * k] && has[2 * k + 1] && apart < least) least = apart, best = k;
+            if (has[2 * k] && has[2 * k + 1] && rest[k] <= most && apart < least) least = apart, best = k;
         }
         for (int h = 0; h < 2; h++) {
             const int half = 2 * bar + h;

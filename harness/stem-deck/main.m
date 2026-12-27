@@ -61,7 +61,7 @@ SPTPlayerState *SGPlayerState(void) {
     return state ?: (state = [SPTPlayerState new]);
 }
 
-// A cover of its own for each song: two colors and a figure.
+// A cover of its own for each song: two colors, a figure, and shapes of other colors out to its edge, as a real one has.
 static UIImage *coverOf(NSInteger k) {
     static const CGFloat kHues[] = {0.58, 0.06, 0.83, 0.33};
     return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(320, 320)] imageWithActions:^(UIGraphicsImageRendererContext *context) {
@@ -72,6 +72,11 @@ static UIImage *coverOf(NSInteger k) {
         CGContextDrawLinearGradient(context.CGContext, gradient, CGPointZero, CGPointMake(320, 320), 0);
         CGGradientRelease(gradient);
         CGColorSpaceRelease(space);
+        for (int i = 0; i < 26; i++) {
+            const CGFloat turn = i * 2.4, away = 95 + 11 * (i % 7), size = 14 + 9 * (i % 5);
+            [[UIColor colorWithHue:fmod(hue + 0.09 * (i % 4) + 0.95, 1) saturation:0.3 + 0.15 * (i % 4) brightness:i % 3 ? 0.95 : 0.12 alpha:0.9] setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(160 + cos(turn) * away - size / 2, 160 + sin(turn) * away - size / 2, size, size * 1.3)] fill];
+        }
         [[UIColor colorWithWhite:1 alpha:0.85] setFill];
         for (int i = 0; i <= k; i++) [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(70 + 45 * i, 90 + 30 * i, 34, 150 - 25 * i) cornerRadius:12] fill];
     }];

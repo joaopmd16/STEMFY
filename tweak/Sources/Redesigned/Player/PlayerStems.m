@@ -66,7 +66,7 @@ static __weak UIView *sg_host;
 static void lightBall(CGContextRef into, CGFloat side) {
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     NSArray *shine = @[(id)[UIColor colorWithWhite:1 alpha:0.34].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.1].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
-    NSArray *shade = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.14].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor];
+    NSArray *shade = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.1].CGColor, (id)[UIColor colorWithWhite:0 alpha:0.36].CGColor];
     const CGFloat shines[] = {0, 0.45, 1}, shades[] = {0.58, 0.8, 1};
     CGGradientRef light = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shine, shines), dark = CGGradientCreateWithColors(space, (__bridge CFArrayRef)shade, shades);
     CGContextDrawRadialGradient(into, light, CGPointMake(side * 0.42, side * 0.16), 0, CGPointMake(side * 0.45, side * 0.24), side * 0.46, 0);
@@ -123,62 +123,61 @@ static UIImage *blurred(UIImage *image) {
     return haze;
 }
 
-// What lies round a disc: what the cover has at its edge runs on outward in rays as fine as hairs, and fades. `far`, for the long ones, which
-// are not all as long as each other, and longest where a line of the cover meets the edge. The disc is the middle of it, one part in
-// SGRStemReach of its side.
+// What lies round a disc: the cover itself drawn out of its edge along every radius, as a zoom does, so that the disc has no line where it ends. All
+// the way round it goes about as far, and it fades evenly: what is seen in it are the cover's own lines and colors, and no points. `far`, for
+// the longer one, which comes with the sound. It lies over the disc and begins a little inside it; the disc is the middle of it, one part
+// in SGRStemReach of its side.
 static UIImage *raysOf(UIImage *image, BOOL far) {
-    enum { kFrom = 256, kSide = 640, kRound = 1440 };
+    enum { kFrom = 256, kSide = 640, kRound = 1440, kDeep = 32, kOver = 8, kWaves = 12 };
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     uint8_t *cover = calloc(kFrom * kFrom, 4), *rays = calloc(kSide * kSide, 4);
-    float (*edge)[4] = calloc(kRound, sizeof *edge), *reach = calloc(kRound, sizeof *reach);
+    // The cover from its edge in, added up along each radius: the mean of any stretch of one is two looks at it.
+    float (*sums)[kDeep + 1][3] = calloc(kRound, sizeof *sums), *streak = calloc(kRound, sizeof *streak);
     CGContextRef in = cover ? CGBitmapContextCreate(cover, kFrom, kFrom, 8, kFrom * 4, space, kCGImageAlphaNoneSkipLast | (uint32_t)kCGBitmapByteOrder32Big) : NULL;
     UIImage *made = nil;
-    if (in && rays && edge && reach && image.CGImage) {
+    if (in && rays && sums && streak && image.CGImage) {
         CGContextSetInterpolationQuality(in, kCGInterpolationHigh);
         CGContextDrawImage(in, CGRectMake(0, 0, kFrom, kFrom), image.CGImage);
-        // The edge's color all the way round, each from a short way in.
-        static const int kIn = 6;
+        // In the light the disc is in, for the one to go on in the other.
+        CGContextTranslateCTM(in, 0, kFrom);
+        CGContextScaleCTM(in, 1, -1);
+        lightBall(in, kFrom);
         for (int a = 0; a < kRound; a++) {
             const float angle = a * 2 * (float)M_PI / kRound, c = cosf(angle), d = sinf(angle);
-            for (int k = 0; k < kIn; k++) {
-                const float at = (0.985f - 0.012f * k) * kFrom / 2;
+            for (int k = 0; k < kDeep; k++) {
+                const float at = (0.985f - 0.38f * k / kDeep) * kFrom / 2;
                 const uint8_t *pixel = cover + 4 * ((int)fminf(kFrom - 1, kFrom / 2 + d * at) * kFrom + (int)fminf(kFrom - 1, kFrom / 2 + c * at));
-                for (int i = 0; i < 3; i++) edge[a][i] += pixel[i] / 255.0f / kIn;
+                for (int i = 0; i < 3; i++) sums[a][k + 1][i] = sums[a][k][i] + pixel[i];
             }
-            edge[a][3] = 0.3f * edge[a][0] + 0.59f * edge[a][1] + 0.11f * edge[a][2];
         }
-        // How far each goes: some way all of them, more by chance, and by how much it stands out from what is beside it.
+        // Of a cover in one color they are seen by a little more and less of it, from one to the next.
         uint32_t chance = far ? 77 : 7;
-        float hair = 0, wave = 0;
+        float raw[kRound / 4], waves[kWaves];
+        for (int k = 0; k < kRound / 4; k++) chance = chance * 1664525u + 1013904223u, raw[k] = (float)(chance >> 8 & 0xffff) / 65535.0f;
+        for (int k = 0; k < kWaves; k++) chance = chance * 1664525u + 1013904223u, waves[k] = (float)(chance >> 8 & 0xffff) / 65535.0f;
         for (int a = 0; a < kRound; a++) {
-            if (a % 5 == 0) chance = chance * 1664525u + 1013904223u, hair = powf((float)(chance >> 8 & 0xffff) / 65535.0f, 3);
-            if (a % 40 == 0) chance = chance * 1664525u + 1013904223u, wave = (float)(chance >> 8 & 0xffff) / 65535.0f;
-            float beside = 0;
-            for (int k = -30; k <= 30; k += 6) beside += edge[(a + k + kRound) % kRound][3] / 11;
-            const float stands = fminf(1, 3 * fabsf(edge[a][3] - beside));
-            reach[a] = far ? 0.12f + 0.08f * wave + 0.24f * hair + 0.14f * stands : 0.13f + 0.03f * wave + 0.05f * stands;
-        }
-        // Soft from one to the next.
-        for (int pass = 0; pass < 2; pass++) {
-            float last = reach[kRound - 1];
-            for (int a = 0; a < kRound; a++) {
-                const float now = reach[a];
-                reach[a] = 0.25f * last + 0.5f * now + 0.25f * reach[(a + 1) % kRound];
-                last = now;
-            }
+            const float part = (a % 4) / 4.0f;
+            streak[a] = raw[a / 4] * (1 - part) + raw[(a / 4 + 1) % (kRound / 4)] * part;
         }
         for (int y = 0; y < kSide; y++) {
             for (int x = 0; x < kSide; x++) {
                 const float dx = x + 0.5f - kSide / 2, dy = y + 0.5f - kSide / 2, away = hypotf(dx, dy) / (kSide / 2 / (float)SGRStemReach);
-                if (away >= (float)SGRStemReach || away < 0.86f) continue;
-                const float angle = atan2f(dy, dx), place = (angle < 0 ? angle + 2 * (float)M_PI : angle) * kRound / (2 * (float)M_PI), part = place - floorf(place);
-                const int a = (int)place % kRound, b = (a + 1) % kRound;
-                const float out = fmaxf(0, away - 0.985f) / (reach[a] * (1 - part) + reach[b] * part);
+                if (away >= (float)SGRStemReach || away <= 0.85f) continue;
+                const float angle = atan2f(dy, dx), place = (angle < 0 ? angle + 2 * (float)M_PI : angle) * kRound / (2 * (float)M_PI);
+                const int a = (int)place % kRound, wave = a / (kRound / kWaves);
+                const float turn = (float)(a % (kRound / kWaves)) / (kRound / kWaves), swell = waves[wave] + (waves[(wave + 1) % kWaves] - waves[wave]) * turn * turn * (3 - 2 * turn);
+                const float out = fmaxf(0, away - 0.97f) / ((far ? 0.40f : 0.24f) * (0.85f + 0.3f * swell));
                 if (out >= 1) continue;
-                // Whole at the disc, and eased out.
-                const float left = 1 - out, shows = left * left * (3 - 2 * left) * (far ? 0.9f : 0.96f);
+                const float left = 1 - out, begins = fminf(1, (away - 0.85f) / 0.12f);
+                const float shows = left * left * (3 - 2 * left) * (1 - (0.1f + 0.5f * out) * streak[a]) * begins * begins * (3 - 2 * begins);
+                // The farther out, the farther in the cover it is from.
+                const float from = fminf(out * 10, kDeep - kOver - 1), part = from - floorf(from);
+                const int k = (int)from;
                 uint8_t *pixel = rays + 4 * (y * kSide + x);
-                for (int i = 0; i < 3; i++) pixel[i] = (uint8_t)(255 * shows * (edge[a][i] * (1 - part) + edge[b][i] * part));
+                for (int i = 0; i < 3; i++) {
+                    const float low = sums[a][k][i] * (1 - part) + sums[a][k + 1][i] * part, high = sums[a][k + kOver][i] * (1 - part) + sums[a][k + kOver + 1][i] * part;
+                    pixel[i] = (uint8_t)(shows * (high - low) / kOver);
+                }
                 pixel[3] = (uint8_t)(255 * shows);
             }
         }
@@ -192,8 +191,8 @@ static UIImage *raysOf(UIImage *image, BOOL far) {
     CGColorSpaceRelease(space);
     free(cover);
     free(rays);
-    free(edge);
-    free(reach);
+    free(sums);
+    free(streak);
     return made;
 }
 
@@ -432,11 +431,12 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 
 - (instancetype)initWithPart:(SGSingMixPart)part {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    _ring = [SGRStemRing new];
-    [self addSubview:_ring];
     _disc = [SGRStemDisc new];
     _disc.userInteractionEnabled = NO;
     [self addSubview:_disc];
+    // Over the disc, which goes over into it.
+    _ring = [SGRStemRing new];
+    [self addSubview:_ring];
     _rim = [UIView new];
     _rim.userInteractionEnabled = NO;
     _rim.layer.borderWidth = 2.5;
@@ -547,7 +547,7 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _volume = volume;
     _name.text = volume == 1 ? _called : [NSString stringWithFormat:@"%@ · %.0f%%", _called, volume * 100];
     if (_told) _rim.alpha = _over.alpha = _badge.alpha = 0.35 + 0.65 * volume;
-    _disc.alpha = 0.3 + 0.7 * volume;
+    _disc.alpha = _ring.alpha = 0.3 + 0.7 * volume;
 }
 
 // Held still it is heard alone; dragged up or down from there it is as loud as the finger says, the whole way in a hundred points and
@@ -739,10 +739,6 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
     _saved = [NSMutableDictionary dictionary];
-    for (int i = 0; i < 2; i++) {
-        _rings[i] = [SGRStemRing new];
-        [self addSubview:_rings[i]];
-    }
     _drop = [UIView new];
     CALayer *mask = [CALayer layer];
     for (int i = 0; i < 3; i++) {
@@ -767,6 +763,11 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
         UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(discHeld:)];
         hold.minimumPressDuration = kHold;
         [_discs[i] addGestureRecognizer:hold];
+    }
+    // Over the discs, which go over into them.
+    for (int i = 0; i < 2; i++) {
+        _rings[i] = [SGRStemRing new];
+        [self addSubview:_rings[i]];
     }
     _third = [SGRStemDisc new];
     _third.userInteractionEnabled = NO;
@@ -1576,7 +1577,7 @@ static UIControl *addControl(void) {
         part.transform = CGAffineTransformIdentity;
         part.center = _homes[i];
         part.hidden = !_open;
-        part.ring.alpha = 1;
+        part.ring.alpha = 0.3 + 0.7 * part.volume;
         [part setTold:_open animated:_open];
     }
     [self showDiscs:!_open];
@@ -1601,7 +1602,7 @@ static UIControl *addControl(void) {
         part.center = at;
         part.transform = CGAffineTransformMakeScale(scale, scale);
         // Four rings in one place would be a tangle: each has its own once it is by itself.
-        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1));
+        part.ring.alpha = MAX(0, MIN((t - 0.4) / 0.4, 1)) * (0.3 + 0.7 * part.volume);
         if (_open && t > kNamed && !part.told) [part setTold:YES animated:YES];
         // What it leaves behind shrinks as it goes, and holds on to it for a while.
         const CGFloat left = radius * MAX(0, 1 - 1.5 * t);
