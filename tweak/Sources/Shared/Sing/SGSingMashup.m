@@ -211,7 +211,7 @@ static double sg_stays;                                 // seconds this song's s
 static BOOL sg_staysOn;                                 // and with no stretch to be longer, to its end
 // The bars this song's stretch has, and what they were told from: told again only where that is another by now, and no more once the way
 // over is made. `held`, the beat was told otherwise since, and the bars with it: they stay, as the mark would move again.
-static struct { BOOL known, held, song, clip, outline; NSInteger how; int looks; double period; SGSingWindow window; } sg_window;
+static struct { BOOL known, held, song, clip, outline; NSInteger how; int looks; double period, madeAt; SGSingWindow window, made; } sg_window;
 static NSString *sg_windowFor;
 static double sg_startAt, sg_leads;                     // and how much sooner than there, a bar for its voice, 0 for none
 static CFAbsoluteTime sg_soughtAt;
@@ -749,8 +749,11 @@ static SGSingWindow windowNow(NSInteger how) {
         // Told to go at half the beats, or twice, or in threes, since it was made: as long as it was in seconds, not in bars.
         const double times = told;
         if (times > 1.2 || times < 0.83) {
+            // From the bars it was made with each time, for one that is told back to be what it was.
             SGSingWindow *window = &sg_window.window;
-            window->shared = MAX(2, (int)lround(window->shared * times)), window->alone = MAX(2, (int)lround(window->alone * times)), window->phrase = MAX(2, (int)lround(window->phrase * times));
+            const SGSingWindow *of = &sg_window.made;
+            const double all = sg_window.madeAt > 0 ? sg_window.madeAt / sg_song.period : times;
+            window->shared = MAX(2, (int)lround(of->shared * all)), window->alone = MAX(2, (int)lround(of->alone * all)), window->phrase = MAX(2, (int)lround(of->phrase * all));
             // In whole pairs of bars: a way over has quarters.
             window->shared = MAX(4, window->shared / 2 * 2);
             SGLog(@"stems: the beat is told %.2f times as fast now, so the two share %d bars", times, window->shared);
@@ -766,7 +769,8 @@ static SGSingWindow windowNow(NSInteger how) {
     const BOOL news = !sg_window.known || sg_window.song != sg_song.known || sg_window.outline != outline || was.shared != now.shared || was.alone != now.alone || was.phrase != now.phrase;
     sg_window.known = YES, sg_window.held = NO, sg_window.song = sg_song.known, sg_window.clip = clip, sg_window.outline = outline;
     sg_window.how = how, sg_window.looks = sg_song.looks, sg_window.window = now;
-    sg_window.period = sg_song.known ? sg_song.period : 0;
+    sg_window.made = now;
+    sg_window.period = sg_window.madeAt = sg_song.known ? sg_song.period : 0;
     sg_windowFor = next;
     if (news) {
         sg_shown.known = NO;
