@@ -55,8 +55,8 @@ static BOOL untestedChip(void) {
 
 - (NSString *)downloadTitle {
     BOOL update = self.update;
-    return SGL(self.store.pausedBytes ? (update ? @"Carry on with the update?" : @"Carry on with the download?")
-                                      : (update ? @"Download the update?" : @"Download the voice model?"));
+    return SGL(self.store.pausedBytes ? (update ? @"Carry On with the Update?" : @"Carry On with the Download?")
+                                      : (update ? @"Download the Update?" : @"Download the Voice Model?"));
 }
 
 - (NSString *)downloadMessageAfter:(NSString *)failure {
@@ -71,12 +71,12 @@ static BOOL untestedChip(void) {
 
 - (NSString *)switchMessage { return SGL(@"The voice model coming in stops, and what has come in is kept for when you choose it again."); }
 - (NSString *)removeName { return SGL(@"Remove voice model"); }
-- (NSString *)removeTitle { return SGL(@"Remove the voice model?"); }
+- (NSString *)removeTitle { return SGL(@"Remove the Voice Model?"); }
 - (NSString *)removeMessage {
     return [NSString stringWithFormat:SGL(@"It frees %@. Karaoke needs it again to turn the vocals down."), SGSingModelInUseSizeText()];
 }
 - (NSString *)othersName { return SGL(@"Remove the other models"); }
-- (NSString *)othersTitle { return SGL(@"Remove the other models?"); }
+- (NSString *)othersTitle { return SGL(@"Remove the Other Models?"); }
 - (NSString *)othersMessage {
     if (SGSingVoiceModelURL()) {
         return [NSString stringWithFormat:SGL(@"Best quality does the voice for Instruments, and without it the voice is less clean. Removing the others frees %@."),
