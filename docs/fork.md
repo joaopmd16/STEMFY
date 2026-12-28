@@ -127,6 +127,7 @@ tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são
 ## A fazer
 
 - **Conferir com ele o IPA de 28/12/2026, de dia:** pipocadas, volume, 808 no baixo, borda a 120 Hz. A versão que ele chamou de mais estável até aqui está no branch `estavel-28-12` (`d39c656b`): voltar para ela se este piorar. Se ainda pipocar, pedir um print do menu do tipo de mix logo depois.
+- **O título na tela bloqueada não abre o app no Modo stem (João, 28/12/2026, 11:25):** causa não provada. Nada nosso mexe no toque; o suspeito era a hora da barra reenviada a cada segundo, que refaz o título, e agora é a cada 10 s no máximo. No log: "the lock screen is told". Se continuar, desligar `StemClock.x` num IPA de teste e comparar.
 - **Conferir com ele o IPA de 28/12/2026 (base: a beta 30, `216bf165`):** feito a partir dos dois vídeos dele (Stem Player no Balanced contra o nosso) e das medições do Muse. Testado num Mac e num simulador, nunca num iPhone. Conferir: o BPM
   das músicas de trap (SWAGMUSIC e King Kong são 72), o baixo a 1/4 e a melodia na metade, uns 16 compassos de cada música sozinha, o volume igual entre música sozinha e mistura, se o som ainda pipoca, o solo na hora, o fundo com as ondas. O buraco de 1,5 s
   sem grave de King Kong para Top Off (transição forçada) não teve causa provada. No log: "it is played at ... dB, as loud as the others" e "there for ... bars or more from the mark on".
