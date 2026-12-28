@@ -1,0 +1,39 @@
+# Puts the .deb that "Build the .deb for Releases" made in a draft release, with the text of docs/releases/<tag>.md. Only the owner sees a draft;
+# publishing it is done by hand, on its page.
+name: Draft a release with the .deb
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag, as v1.0"
+        required: true
+        type: string
+      run_id:
+        description: "The run of Build the .deb for Releases"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          [[ "$TAG" =~ ^v[0-9.]+$ && "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh run download "$RUN_ID" -n Stemfy-deb -D deb
+          ls -la deb; sha256sum deb/*.deb
+          # A .deb of the mod alone: an app in it would be Spotify's.
+          ! dpkg-deb -c deb/*.deb | grep -E "\.app/|\.ipa"
+          dpkg-deb -I deb/*.deb
+          dpkg-deb -c deb/*.deb
+          gh release create "$TAG" deb/*.deb --draft --target main --title "Stemfy ${TAG#v}" --notes-file "docs/releases/$TAG.md"
+          gh release view "$TAG" --json name,isDraft,assets,url
