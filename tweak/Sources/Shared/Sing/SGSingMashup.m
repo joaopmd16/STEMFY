@@ -688,8 +688,8 @@ static void tellHold(SGSingEngine *engine) {
 static void fadeAll(double seconds);
 // Every song is heard about as loud as every other, and as two of them together: most are mastered to the very top of full scale, where one
 // alone was twice as loud as the way over to it, and the limiter after all this (SGSingGlide.m) worked without a rest, which is heard as a
-// crackle. As SGSingLoudness has it, what comes to some 12 LUFS under full scale; a quiet song is turned up by 3 dB at the most.
-static const double kEven = 0.21;
+// crackle. As SGSingLoudness has it, what comes to some 13 LUFS under full scale; a quiet song is turned up by 3 dB at the most.
+static const double kEven = 0.20;
 
 static float evenTrim(void) {
     static NSString *of;
