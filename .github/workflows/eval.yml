@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d7bd2c5cc96ff4e80b84dd0aae8fd6abfaf14df1, persist-credentials: false, path: src}
+        with: {ref: f8a61be1b2d6c9d5680354f0cce4c70d9bf6a6c9, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d7bd2c5cc96ff4e80b84dd0aae8fd6abfaf14df1, persist-credentials: false, path: src}
+        with: {ref: f8a61be1b2d6c9d5680354f0cce4c70d9bf6a6c9, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: d7bd2c5cc96ff4e80b84dd0aae8fd6abfaf14df1, persist-credentials: false, path: src}
+        with: {ref: f8a61be1b2d6c9d5680354f0cce4c70d9bf6a6c9, persist-credentials: false, path: src}
       - uses: actions/checkout@v5
         with: {ref: 'd84bd51bf3fd42c46f03465c954c433d1c2224c4', fetch-depth: 1, persist-credentials: false, path: was}
         continue-on-error: true
@@ -103,7 +103,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d7bd2c5cc96ff4e80b84dd0aae8fd6abfaf14df1, persist-credentials: false, path: src}
+        with: {ref: f8a61be1b2d6c9d5680354f0cce4c70d9bf6a6c9, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
