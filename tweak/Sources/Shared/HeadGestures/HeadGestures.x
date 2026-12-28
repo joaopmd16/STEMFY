@@ -312,8 +312,10 @@ static void sample(CMDeviceMotion *motion) {
 
 static CMHeadphoneMotionManager *manager(void) {
     static SGHeadMotionDelegate *delegate;   // the manager holds its delegate weakly
-    if (!sg_manager) {
-        sg_manager = [CMHeadphoneMotionManager new];
+    if (!sg_queue) {
+        // An app whose Info.plist does not say why it reads motion is ended by iOS as it starts to. The .deb injected into Spotify by hand has no
+        // hold on that file, which only the IPA build writes: no manager then, so nothing starts, and the page says it cannot be had.
+        if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMotionUsageDescription"]) sg_manager = [CMHeadphoneMotionManager new];
         sg_queue = [NSOperationQueue new];
         sg_queue.maxConcurrentOperationCount = 1;
         sg_queue.qualityOfService = NSQualityOfServiceUserInitiated;

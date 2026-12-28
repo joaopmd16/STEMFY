@@ -3,8 +3,8 @@
 Leia antes de mexer. O dono é o João Pedro (`joaopmd16`). Responda em português do Brasil, direto e sem enrolação: ele
 testa tudo no próprio iPhone e manda prints. Ele não tem Mac: o PC é Windows 10.
 
-Ele pediu o nome **Stemfy** em 27/12/2026, no lugar de `vitrine-off`. O nome do repositório só ele troca, em Settings > General (a sessão do Claude não
-tem essa permissão); os links daqui usam `vitrine-off`, que o GitHub leva ao novo depois da troca. Dentro do app o mod continua se chamando Vitrine.
+Ele pediu o nome **Stemfy** em 27/12/2026, no lugar de `vitrine-off`, e trocou o do repositório em 28/12/2026: agora é `joaopmd16/STEMFY`. A sessão do
+Claude ainda usa o nome antigo no `git` e no `gh` (com o novo dá 403), e o GitHub leva um ao outro; o que é público usa o novo. Dentro do app o mod continua se chamando Vitrine.
 O `README.md` é nosso, em português: num merge com o Vitrine, fica o nosso.
 
 ## O que é
@@ -102,6 +102,8 @@ vem no cyan, sem compilar nada no brew. O código compila só no fim.
 - Mudou `show(...)` em `LiveActivityBridge.swift`? A declaração dela em Objective-C fica no topo de `LiveActivity.x` e muda junto.
 - "The job was not acquired by Runner" é falta de Mac livre no GitHub, não erro do código: rode de novo.
 - Baixado o `vitrine.ipa` de Artifacts, apague o artifact.
+- **Releases leva só o `.deb`, nunca o IPA** (ele tem o Spotify inteiro dentro). Sai de `.github/workflows/build-deb.yml`: o mod e o modelo de batida, em
+  `Stemfy.bundle`. A pessoa injeta no IPA dela pelo Sideloadly. Sem o build do IPA não há Live Activity, ícones, gestos do AirPods, nem o ajuste do widget e da Siri.
 
 Instalar: extrair o zip, abrir o `vitrine.ipa` de dentro no Sideloadly e instalar por cima, com o mesmo Apple ID. O zip em si
 dá `no_app_root`. Com Apple ID grátis o app vence em 7 dias.
