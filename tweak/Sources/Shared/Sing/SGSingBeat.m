@@ -104,7 +104,6 @@ static double likeness(const float *rises, int count, double lag) {
 static double byBars(const float *rises, int count, double period) {
     static const double kTurns[] = {1, 2 / 3.0, 4 / 3.0, 3 / 2.0, 3 / 4.0};
     double best = period, most = -1;
-    if (count < 8 * kEnvelopeRate) return period;   // two bars of a slow song, and some of them again
     for (int k = 0; k < 5; k++) {
         double step = period * kTurns[k], bpm = 60 * kEnvelopeRate / step;
         if (bpm < kSlowest || bpm > kFastest) continue;

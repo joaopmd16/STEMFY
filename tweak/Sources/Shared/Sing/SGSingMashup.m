@@ -35,7 +35,7 @@
 static const double kEvery = 0.1;
 static const double kHeardIn = 4.4, kHeardMost = 29;        // seconds a beat is first heard in, and the most it is heard in
 static const double kHeardAgain = 20;                       // and with this many in, it is asked for afresh, once: the model costs seconds of the CPU
-static const double kHeardMore = 10;                        // and this many are enough to tell it by whole bars without that
+static const double kHeardMore = 16;                        // and this many are enough to tell it by whole bars without that
 static const double kSettles = 3;                           // seconds between looks at whether the loop is still on the beat
 static const double kSettledOver = 8;
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
@@ -537,8 +537,8 @@ static void takeUpPulse(SGSingPulse pulse, uint64_t from, BOOL model, double hea
     sg_song.settled = sg_song.keptTo;
     if (sg_now == SGSingStemAlone && !sg_auto) SGSingEngineSetTrim(sg_engine, evenTrim(), 1.5);
     SGSingTonesNotes(sg_music.heard < 3 ? &sg_voice : &sg_music, sg_song.notes);
-    if (news) SGLog(@"stems: %.1f beats a minute, %@, told %@ from %.1f s in %.0f ms", 60 * sg_rate / pulse.period, SGSingKeyText(SGSingKeyOf(sg_song.notes)),
-                    model ? @"by the model" : @"without the model", heard / sg_rate, (CFAbsoluteTimeGetCurrent() - began) * 1000);
+    if (news) SGLog(@"stems: %.1f beats a minute, %@, told %@ from %.1f s in %.0f ms; it is played at %+.1f dB, as loud as the others", 60 * sg_rate / pulse.period, SGSingKeyText(SGSingKeyOf(sg_song.notes)),
+                    model ? @"by the model" : @"without the model", heard / sg_rate, (CFAbsoluteTimeGetCurrent() - began) * 1000, 20 * log10(evenTrim()));
     keepFacts();
 }
 
@@ -687,8 +687,8 @@ static void tellHold(SGSingEngine *engine) {
 static void fadeAll(double seconds);
 // Every song is heard about as loud as every other, and as two of them together: most are mastered to the very top of full scale, where one
 // alone was twice as loud as the way over to it, and the limiter after all this (SGSingGlide.m) worked without a rest, which is heard as a
-// crackle. As SGSingLoudness has it, what comes to some 12.5 LUFS under full scale; a song under that stays as it is.
-static const double kEven = 0.216;
+// crackle. As SGSingLoudness has it, what comes to some 13.5 LUFS under full scale; a quiet song is turned up by 3 dB at the most.
+static const double kEven = 0.19;
 
 static float evenTrim(void) {
     static NSString *of;
@@ -696,7 +696,7 @@ static float evenTrim(void) {
     if (of != sg_uri && ![of isEqualToString:sg_uri]) of = sg_uri, most = clipOf(sg_uri).loud;
     // By the loudest there was of it: a quiet verse is not turned up, nor what follows it down.
     if (sg_song.heard > 3 * sg_rate) most = fmax(most, SGSingLoudness(sg_whole, sg_song.heard, sg_rate));
-    return most > 0 ? (float)fmax(0.35, fmin(kEven / most, 1)) : 1;
+    return most > 0 ? (float)fmax(0.3, fmin(kEven / most, 1.4)) : 1;
 }
 
 static void setPaceIn(double to, double seconds);
