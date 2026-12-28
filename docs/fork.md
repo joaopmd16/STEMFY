@@ -90,8 +90,11 @@ entrada em Objective-C.
 
 ## Build
 
-Não há Mac: o IPA só sai pelo GitHub Actions, em `.github/workflows/build-ipa.yml` ("Build IPA from your own Spotify IPA"), que
-recebe o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Roda em Mac Intel, com o `ldid` que
+**O IPA é gerado em `joaopmd16/stemfy-ipas`, que é privado** (João, 28/12/2026), no workflow "Gerar o IPA do Stemfy", com este código em `ref`. Nunca aqui: o que sai
+daqui é público. O arquivo fica 3 dias em Artifacts, e o que ele quer guardar vai em Releases de lá. Mac em repositório privado gasta a cota grátis: teste antes.
+
+Não há Mac: o IPA só sai pelo GitHub Actions. O `.github/workflows/build-ipa.yml` daqui é para quem fizer um fork, e o de lá é cópia dele; os dois
+recebem o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Roda em Mac Intel, com o `ldid` que
 vem no cyan, sem compilar nada no brew. O código compila só no fim.
 
 - Antes de subir: `python3 scripts/check-languages.py tweak/Sources`, `sh scripts/check-layers.sh tweak/Sources` e
