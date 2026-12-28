@@ -1,0 +1,119 @@
+# The mod alone, with nothing of Spotify's in it, for Releases: people inject it into their own IPA (Sideloadly, +dylib/deb).
+# Spotify's IPA is only read, for the table of its flags, and to try the .deb on; neither it nor what is made of it is uploaded.
+name: Build the .deb for Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "Direct link to a decrypted Spotify IPA"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
+
+      - name: A shader pack needs Clover
+        if: inputs.shader_pack_url != '' && !inputs.clover
+        run: |
+          echo "::error::You gave a link to a shader pack, but Build in Clover is not ticked. Tick it, or leave the link out."
+          exit 1
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          ref: cdc3404953920f96877a4701ed083f64616d7d4c
+          path: theos
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          brew install make
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+          # cyan brings an ldid for each kind of Mac. Homebrew's is compiled on an Intel one, OpenSSL with it, for half an hour.
+          ln -s "$(python3 -c 'import cyan; print(cyan.__path__[0])')/tools/Darwin/$(uname -m)/ldid" /usr/local/bin/ldid
+          command -v ldid
+          command -v lzma
+
+      # Inputs reach the shell through the environment, never pasted into the script, so a link cannot run code.
+      - name: Download IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          mkdir -p ipa
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors "$IPA_URL" -o ipa/spotify.ipa
+          case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA: the link returned $(file --brief ipa/spotify.ipa). Use a direct download link, not a share page."; exit 1 ;; esac
+
+      # Beat This! (MIT), read from its own repositories at fixed commits, checked and converted for Core ML, once.
+      - uses: actions/cache@v4
+        id: beat
+        with:
+          path: out/VitrineBeat.mlmodelc
+          key: beat-${{ hashFiles('scripts/beat-model.py') }}
+      - uses: actions/setup-python@v5
+        if: steps.beat.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.11"
+          update-environment: false
+        id: python
+      - name: Make the beat model
+        if: steps.beat.outputs.cache-hit != 'true'
+        run: |
+          # The last of each made for Intel Macs.
+          "${{ steps.python.outputs.python-path }}" -m venv "$RUNNER_TEMP/beat"
+          "$RUNNER_TEMP/beat/bin/pip" install -q "torch==2.2.2" "coremltools==8.1" "numpy==1.26.4" "onnx==1.16.2" "onnxruntime==1.19.2" einops rotary-embedding-torch
+          "$RUNNER_TEMP/beat/bin/python" scripts/beat-model.py out/VitrineBeat.mlmodelc
+
+      - name: Make the .deb
+        run: |
+          python3 scripts/extract-flags.py ipa/spotify.ipa
+          # The model goes in a bundle of its own, which Sideloadly and cyan put in the app beside the mod.
+          B="tweak/layout/Library/Application Support/Stemfy.bundle"
+          mkdir -p "$B"
+          cp -R out/VitrineBeat.mlmodelc "$B/"
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.vitrine.tweak.beat</string><key>CFBundleName</key><string>Stemfy</string><key>CFBundlePackageType</key><string>BNDL</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleVersion</key><string>1</string></dict></plist>' > "$B/Info.plist"
+          plutil -lint "$B/Info.plist"
+          gmake -k -C tweak clean package SG_DRIVER=0 > build.log 2>&1 || { grep -E "error|Error" build.log | head -40; exit 1; }
+          mkdir -p deb
+          cp "$(ls -t tweak/packages/*.deb | head -1)" deb/Stemfy-1.0.deb
+
+      - name: Try it on the app
+        run: |
+          cyan -i ipa/spotify.ipa -o tried.ipa -f deb/Stemfy-1.0.deb -w -s -u --overwrite
+          unzip -Z1 tried.ipa | grep -E "spotifyglass|Stemfy.bundle|Substrate" | head -20
+          unzip -Z1 tried.ipa | grep -q "Stemfy.bundle/VitrineBeat.mlmodelc/"
+          mkdir t && unzip -q tried.ipa "Payload/*.app/Spotify" "Payload/*.app/Info.plist" "Payload/*.app/Frameworks/spotifyglass.dylib" -d t
+          otool -L t/Payload/*.app/Spotify | grep spotifyglass
+          otool -L t/Payload/*.app/Frameworks/spotifyglass.dylib | grep -i substrate
+          echo "Spotify $(plutil -extract CFBundleShortVersionString raw t/Payload/*.app/Info.plist); its own say on glass: $(plutil -extract UIDesignRequiresCompatibility raw t/Payload/*.app/Info.plist 2>&1 | head -1)"
+          rm -rf t tried.ipa
+          # Nothing of Spotify's is in what is handed out.
+          python3 - <<'PY'
+          import io, lzma, subprocess, tarfile
+          deb = 'deb/Stemfy-1.0.deb'
+          names = subprocess.run(['ar', 't', deb], capture_output=True, text=True, check=True).stdout.split()
+          data = subprocess.run(['ar', 'p', deb, next(n for n in names if n.startswith('data'))], capture_output=True, check=True).stdout
+          for m in tarfile.open(fileobj=io.BytesIO(data)): print(m.size, m.name)
+          PY
+          shasum -a 256 deb/Stemfy-1.0.deb
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Stemfy-deb
+          path: deb/Stemfy-1.0.deb
+          if-no-files-found: error
