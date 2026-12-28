@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 10a1c9c8a5f47fd8e42186ef3f22efe5723981d1, persist-credentials: false, path: src}
+        with: {ref: fab670c1cf44950d7239ca99b04f156244d6311b, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 10a1c9c8a5f47fd8e42186ef3f22efe5723981d1, persist-credentials: false, path: src}
+        with: {ref: fab670c1cf44950d7239ca99b04f156244d6311b, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: 10a1c9c8a5f47fd8e42186ef3f22efe5723981d1, persist-credentials: false, path: src}
+        with: {ref: fab670c1cf44950d7239ca99b04f156244d6311b, persist-credentials: false, path: src}
       - uses: actions/cache/restore@v4
         with: {path: pairs, key: pairs-2, enableCrossOsArchive: true, fail-on-cache-miss: true}
       - uses: actions/cache@v4
@@ -97,7 +97,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 10a1c9c8a5f47fd8e42186ef3f22efe5723981d1, persist-credentials: false, path: src}
+        with: {ref: fab670c1cf44950d7239ca99b04f156244d6311b, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
