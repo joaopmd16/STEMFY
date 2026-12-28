@@ -957,14 +957,16 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 
 // The rings, drawn from the sound while there is any.
 - (void)beatOn:(BOOL)on {
-    // On a hot phone or a saving one, whose power the models need, they are drawn less often, but still from the sound: at Serious, which the
-    // models alone bring with a charger or a recording, they once stood still for whole songs.
+    // With every refresh of the screen, 120 a second on most phones: moving pictures that are there costs little, and at half of that or less, as
+    // it once was on a hot phone, it is seen to stutter. The models alone bring Serious with a charger or a recording, so only Critical counts.
+    // One that saves power refreshes less often by itself.
     NSProcessInfo *phone = NSProcessInfo.processInfo;
     const NSProcessInfoThermalState heat = phone.thermalState;
-    const float rate = heat >= NSProcessInfoThermalStateCritical ? 15 : heat >= NSProcessInfoThermalStateSerious || phone.lowPowerModeEnabled ? 30 : 60;
+    const float rate = heat >= NSProcessInfoThermalStateCritical ? 30 : MAX(60, (self.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond);
+    self.field.rate = heat >= NSProcessInfoThermalStateSerious ? MIN(rate, 60) : rate;
     if (rate != _rate) {
         _rate = rate;
-        if (_beats) _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 30), 120, rate);
+        if (_beats) _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 80), MAX(rate, 60), rate);
         SGLog(@"stems: the rings are drawn %.0f times a second (thermal state %ld, low power %d)", rate, (long)heat, phone.lowPowerModeEnabled);
     }
     on = on && self.window && !SGRReduceMotion() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
@@ -979,7 +981,7 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
     }
     // repeats: the rings follow the sound, which changes with every frame; ends when the song is paused, or the deck leaves its window
     _beats = [CADisplayLink displayLinkWithTarget:self selector:@selector(beat:)];
-    _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 30), 120, rate);
+    _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 80), MAX(rate, 60), rate);
     [_beats addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
