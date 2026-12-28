@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#o-que-é">O que é</a> ·
+  <a href="https://github.com/joaopmd16/STEMFY/releases/latest"><b>Baixar</b></a> ·
   <a href="#instalar-passo-a-passo">Instalar</a> ·
   <a href="#usar-o-modo-stem">Usar o Modo stem</a> ·
   <a href="#como-funciona-por-dentro">Por dentro</a> ·
@@ -50,31 +51,76 @@ separa cada música em voz, bateria, baixo e melodia, no próprio iPhone, e pass
 
 **O que não tem:** nada de Premium liberado e nada de bloqueio de anúncios. O Stemfy muda o visual e a mistura; a sua conta continua como é.
 
-> Dentro do app, os ajustes ainda aparecem com o nome Vitrine, e o arquivo gerado se chama `vitrine-<versão>.ipa`.
+> Dentro do app, os ajustes ainda aparecem com o nome Vitrine, e o app gerado pelo GitHub se chama `vitrine-<versão>.ipa`.
 
 ## Instalar, passo a passo
 
-Você gera o seu próprio app pelo GitHub e instala pelo computador. Não precisa de Mac.
+Não precisa de Mac nem de jailbreak. Há dois jeitos:
 
-### O que você precisa
+| | Jeito 1: com o `.deb` | Jeito 2: app completo |
+|---|---|---|
+| Para quem | Quase todo mundo | Quem quer tudo |
+| Tempo | Uns 10 minutos | Uns 30 minutos |
+| Conta no GitHub | Não precisa | Precisa, gratuita |
+| Modo stem, letra, player e visual | Sim | Sim |
+| Live Activity, ícones extras e gestos do AirPods | Não | Sim |
 
-| | |
-|---|---|
-| iPhone | iOS 26 ou mais novo. O visual novo foi feito para ele, e o Modo stem precisa do iOS 18. |
-| IPA do Spotify | O arquivo do app, descriptografado, de preferência da versão **9.2.10**. Este projeto não fornece nem indica onde baixar. |
-| Conta no GitHub | Gratuita. |
-| Computador | Windows ou Mac, com o [Sideloadly](https://sideloadly.io). |
-| Apple ID | O gratuito serve, mas o app vence em 7 dias e precisa ser instalado de novo. |
+### Antes de começar
+
+Separe isto, nos dois jeitos:
+
+- [ ] **iPhone com iOS 26** ou mais novo, e uns 500 MB livres.
+- [ ] **Cabo** para ligar o iPhone no computador.
+- [ ] **Computador com Windows ou Mac.**
+- [ ] **[Sideloadly](https://sideloadly.io)** instalado. No Windows ele precisa do **iTunes e do iCloud baixados do site da Apple**, não os da Microsoft Store. Se
+      você tem os da Store, desinstale antes. Os links certos estão na página do Sideloadly.
+- [ ] **O seu IPA do Spotify**, descriptografado, de preferência da versão **9.2.10**. Este projeto não fornece nem indica onde baixar.
+- [ ] **Um Apple ID.** O gratuito serve, mas o app vence em 7 dias e precisa ser instalado de novo. Se preferir, use um Apple ID só para isso.
+
+---
+
+## Jeito 1: com o `.deb`
+
+### 1. Baixe o Stemfy
+
+1. Abra a [versão mais nova, em Releases](https://github.com/joaopmd16/STEMFY/releases/latest).
+2. Em **Assets**, clique em **Stemfy-1.0.deb**.
+3. Não abra nem extraia: ele entra inteiro no Sideloadly.
+
+### 2. Ligue o iPhone no computador
+
+1. Conecte o cabo e desbloqueie o iPhone.
+2. Toque em **Confiar** e digite o código do iPhone.
+
+### 3. Monte e instale pelo Sideloadly
+
+1. Abra o Sideloadly. O seu iPhone precisa aparecer na lista de aparelhos.
+2. Arraste o **IPA do Spotify** para o ícone de arquivo, no alto à esquerda.
+3. Escreva o seu **Apple ID**.
+4. Abra **Advanced Options**.
+5. Na parte de injeção, clique em **+dylib/deb** e escolha o **Stemfy-1.0.deb**. O nome dele aparece na lista.
+6. Confira se **Cydia Substrate** está marcado. **Sem ele o app fecha ao abrir.**
+7. Clique em **Start**. Digite a senha do Apple ID e o código de verificação, se ele pedir.
+8. Espere a mensagem de que terminou, sem tirar o cabo.
+
+Agora vá para [Primeira vez no iPhone](#primeira-vez-no-iphone).
+
+---
+
+## Jeito 2: app completo, gerado pelo GitHub
 
 ### 1. Faça a sua cópia do projeto
 
 1. Entre no GitHub e clique em **Fork**, no alto desta página.
 2. Na sua cópia, abra a aba **Actions** e confirme que quer ativar os workflows.
 
-### 2. Deixe o IPA com um link direto
+### 2. Deixe o IPA do Spotify com um link direto
 
-O link precisa baixar o arquivo na hora, sem página no meio. No Google Drive, compartilhe como "qualquer pessoa com o link", copie o código que
-fica entre `/d/` e `/view` e monte assim:
+O link precisa baixar o arquivo na hora, sem página no meio. No Google Drive:
+
+1. Suba o IPA e compartilhe como **qualquer pessoa com o link**.
+2. Copie o código que fica entre `/d/` e `/view` no link.
+3. Monte assim, trocando `CODIGO_DO_ARQUIVO`:
 
 ```text
 https://drive.usercontent.google.com/download?id=CODIGO_DO_ARQUIVO&export=download&confirm=t
@@ -84,36 +130,54 @@ https://drive.usercontent.google.com/download?id=CODIGO_DO_ARQUIVO&export=downlo
 
 1. Na aba **Actions**, escolha **Build IPA from your own Spotify IPA**.
 2. Clique em **Run workflow**, cole o link em **Direct link to a decrypted Spotify IPA** e confirme.
-3. Espere de 10 a 20 minutos, até aparecer o sinal verde.
-
-O link fica escondido no log.
+3. Espere de 10 a 20 minutos, até aparecer o sinal verde. O link fica escondido no log.
 
 ### 4. Baixe
 
 1. Abra a execução que terminou e desça até **Artifacts**.
 2. Clique em **vitrine.ipa**. O que baixa é um `.zip`.
 3. **Extraia o zip.** O arquivo que interessa é o `.ipa` que está dentro.
+4. **Apague o artifact.** Numa cópia pública, qualquer pessoa logada no GitHub consegue baixar o que você gerou, e ele tem o app do Spotify dentro. Apague também o
+   compartilhamento no Drive.
 
-> Em um repositório público, qualquer pessoa logada no GitHub consegue baixar o que você gerou. Depois de baixar, apague o artifact.
-
-### 5. Instale no iPhone
+### 5. Instale
 
 1. Ligue o iPhone no computador pelo cabo e toque em **Confiar**.
-2. Abra o Sideloadly e arraste o `.ipa` para dentro dele.
+2. Abra o Sideloadly e arraste o `.ipa` para dentro dele. Aqui **não** precisa do `.deb`: ele já está dentro.
 3. Escreva o seu Apple ID e clique em **Start**.
-4. No iPhone, ligue o **Modo de Desenvolvedor** em Ajustes → Privacidade e Segurança. A opção só aparece depois da instalação.
-5. Em Ajustes → Geral → VPN e Gerenciamento de Dispositivo, toque no seu Apple ID e em **Confiar**.
 
-### 6. Ligue o visual e o Modo stem
+---
 
-1. Abra o app e entre na sua conta.
-2. Nos ajustes do Spotify, abra **Ajustes do Vitrine**, ligue **Interface redesenhada** e reinicie o app.
-3. Toque uma música, abra o player, toque em **⋯** e ligue **Modo stem**.
-4. Na primeira vez, o app baixa os modelos que separam a música, uns 230 MB. Use o Wi-Fi.
+## Primeira vez no iPhone
+
+Vale para os dois jeitos.
+
+### 1. Libere o app
+
+1. Em **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor**, ligue e reinicie o iPhone. A opção só aparece depois da instalação.
+2. Em **Ajustes → Geral → VPN e Gerenciamento de Dispositivo**, toque no seu Apple ID e em **Confiar**.
+
+### 2. Ligue o visual
+
+1. Abra o Spotify e entre na sua conta.
+2. Pelo `.deb`, aparece um aviso de que o app foi instalado sem as mudanças do Vitrine. **É normal:** toque em OK.
+3. Nos ajustes do Spotify, abra **Ajustes do Vitrine**.
+4. Ligue **Interface redesenhada** e reinicie o app.
+
+### 3. Ligue o Modo stem
+
+1. Toque uma música e abra o player.
+2. Toque em **⋯** e ligue **Modo stem**.
+3. Fique no **Wi-Fi**: na primeira vez, o app baixa os modelos que separam a música, uns 230 MB.
+4. Toque no **botão dos dois círculos**, no alto do player.
+5. Deixe a música tocar. A primeira transição leva cerca de 1 minuto para ficar pronta.
 
 ### Atualizar
 
-Clique em **Sync fork** na sua cópia, gere de novo e instale por cima, com o **mesmo Apple ID**. Os seus ajustes ficam.
+- **Jeito 1:** baixe o `.deb` novo e repita a instalação, com o mesmo IPA do Spotify.
+- **Jeito 2:** clique em **Sync fork** na sua cópia, gere de novo e instale.
+
+Nos dois, instale **por cima**, sem apagar o app, e com o **mesmo Apple ID**. Os seus ajustes ficam. Com o Apple ID gratuito, faça isso também a cada 7 dias.
 
 ## Usar o Modo stem
 
@@ -191,14 +255,22 @@ transições longas, esse trecho se repete.
 
 | O que aparece | O que fazer |
 |---|---|
-| O build falha com **Not an IPA** | O link abre uma página em vez do arquivo. Monte o link direto, como no passo 2. |
+| O app fecha ao abrir (jeito 1) | Instale de novo com **Cydia Substrate** marcado e confira se o IPA é o original do Spotify, descriptografado, na versão 9.2.10. |
+| O Spotify abre igual ao normal, sem **Ajustes do Vitrine** | O `.deb` não entrou. Escolha ele de novo em **+dylib/deb** antes do **Start**. |
+| O iPhone não aparece no Sideloadly | Desbloqueie, toque em **Confiar** e troque o cabo ou a porta. No Windows, use o iTunes do site da Apple. |
+| **Desenvolvedor não confiável** | Confie no seu Apple ID em **VPN e Gerenciamento de Dispositivo**. |
+| O iPhone pede o Modo de Desenvolvedor | Ligue em **Ajustes → Privacidade e Segurança** e reinicie. |
+| Bateria e baixo não acendem | O modelo ainda está baixando ou carregando. Fique no Wi-Fi e espere um pouco. |
+| O build falha com **Not an IPA** | O link abre uma página em vez do arquivo. Monte o link direto, como no passo 2 do jeito 2. |
 | O build falha com **The job was not acquired by Runner** | Faltou Mac livre no GitHub. Rode de novo. |
 | O Sideloadly mostra **no_app_root** | Você colocou o zip. Extraia e use o `.ipa` de dentro. |
 | O app parou de abrir depois de uns dias | O Apple ID gratuito vence em 7 dias. Instale por cima, com o mesmo Apple ID. |
 | O Modo stem não aparece no ⋯ | Ele precisa do iOS 18 ou mais novo e da **Interface redesenhada** ligada. |
 | A transição não começou | Veja o aviso embaixo do nome do artista: ele diz o que falta, como modelo baixando ou iPhone quente. |
 
-O Spotify muda por dentro a cada versão. A usada aqui é a **9.2.10**; outras podem gerar o app e falhar em alguma parte.
+O Spotify muda por dentro a cada versão. A usada aqui é a **9.2.10**; outras podem abrir e falhar em alguma parte.
+
+Não resolveu? [Abra uma issue](https://github.com/joaopmd16/STEMFY/issues/new) com o modelo do iPhone, o iOS, a versão do Spotify, qual jeito você usou e um print.
 
 ## Créditos
 
