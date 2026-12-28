@@ -187,10 +187,12 @@ struct SGSingEngine {
     uint64_t waited;              // frames of it, while Spotify had sound to give
     unsigned ranOut;              // times the separated sound ran out since a song or a seek last began, or since it last kept up a while
     uint64_t soundFrom;           // where the mixer's sound last began: after a part it marked silent, or the rings' start
-    float last[2];                // the last frame played, which the silence comes down from over `hush` frames more
+    float last[2], slope[2];      // the last frame played and how it got there, which the silence comes down from over `hush` frames more
     unsigned hush;
     float leap[2];                // what the sound would have jumped by from one frame to the next, on its way out over `leaps` frames more
     unsigned leaps;
+    unsigned skipFor;             // frames rendered with nothing to be held ahead, as while a skip is on its way
+    float leapSlope[2], bends;    // and by how much its direction would have changed; and the sharpest bend there was of late, as a skip is on its way
     bool jumped, empty;           // it goes on from another place than it was at; and Spotify has no sound for what plays now
     uint64_t dryFor;              // frames rendered since the mixer ran dry, 0 while it has sound
     float pace;                   // what is played is to be stretched to this many times its tempo, as told to `paceBits`
@@ -383,6 +385,20 @@ static void keepHistory(SGSingEngine *engine, uint64_t written, uint64_t played)
 // Silence, down from the last frame played.
 static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *right);
 
+// What is left, `at` frames on, of a jump of `value` that is let go of over kHushFrames, and of a bend of `slope` with it: in either there is no corner.
+static float eased(float value, float slope, unsigned at) {
+    if (at >= kHushFrames) return 0;
+    slope = fmaxf(-0.04f, fminf(slope, 0.04f));   // that of a cymbal is another every frame
+    return value * (0.5f + 0.5f * cosf((float)M_PI * (float)at / kHushFrames)) + slope * (float)at * expf(-(float)at / 12);
+}
+
+static void keepLast(SGSingEngine *engine, UInt32 frames, const float *left, const float *right) {
+    engine->slope[0] = frames > 1 ? left[frames - 1] - left[frames - 2] : 0;
+    engine->slope[1] = frames > 1 ? right[frames - 1] - right[frames - 2] : 0;
+    engine->last[0] = left[frames - 1];
+    engine->last[1] = right[frames - 1];
+}
+
 static void hush(SGSingEngine *engine, UInt32 frames, float *left, float *right) {
     if (engine->tailing) {
         playTail(engine, frames, left, right);
@@ -392,21 +408,25 @@ static void hush(SGSingEngine *engine, UInt32 frames, float *left, float *right)
     engine->jumped = engine->empty = false;
     engine->leaps = 0;
     for (UInt32 i = 0; i < frames; i++) {
-        float gain = engine->hush ? (float)--engine->hush / kHushFrames : 0;
-        left[i] = engine->last[0] * gain;
-        right[i] = engine->last[1] * gain;
+        const unsigned at = kHushFrames - engine->hush;
+        left[i] = eased(engine->last[0] + engine->slope[0], engine->slope[0], at);
+        right[i] = eased(engine->last[1] + engine->slope[1], engine->slope[1], at);
+        if (engine->hush) engine->hush--;
     }
     engine->swell = 0;
 }
 
 // Where Spotify has nothing yet for what plays, it hands over zeros, from the middle of a wave on, and its sound begins again in the middle of
-// another; and a skip goes from one place to another. Each would be a click: the jump is taken out, and let go of over a few milliseconds.
-// `from`, the first frame that was pulled for this render, which is the only one that can be missing.
-static void smoothSteps(SGSingEngine *engine, uint64_t played, uint64_t from, UInt32 frames, float *left, float *right) {
+// another; and a skip goes from one place to another. Each would be a click: the jump is taken out, and the bend with it, and let go of over a
+// few milliseconds. `from`, the first frame that was pulled for this render, which is the only one that can be missing. With `skips`, a seek or
+// a skip is on its way, and Spotify goes over to another sound by itself, and says nothing: a jump out of all proportion to what was heard is that.
+static void smoothSteps(SGSingEngine *engine, uint64_t played, uint64_t from, UInt32 frames, bool skips, float *left, float *right) {
     bool looks = engine->empty || played + frames > from;
-    if (!looks && !engine->jumped && !engine->leaps) return;
+    if (!looks && !engine->jumped && !engine->leaps && !skips) return;
     // After a silence the last frame is where that came down to.
-    if (engine->hush < kHushFrames) engine->last[0] *= (float)engine->hush / kHushFrames, engine->last[1] *= (float)engine->hush / kHushFrames;
+    if (engine->hush < kHushFrames) {
+        for (int c = 0; c < 2; c++) engine->last[c] = eased(engine->last[c] + engine->slope[c], engine->slope[c], kHushFrames - engine->hush), engine->slope[c] = 0;
+    }
     for (UInt32 i = 0; i < frames; i++) {
         const uint64_t at = played + i;
         bool jumps = engine->jumped;
@@ -425,14 +445,23 @@ static void smoothSteps(SGSingEngine *engine, uint64_t played, uint64_t from, UI
                 }
             }
         }
+        const float to[2] = {engine->last[0] + engine->slope[0], engine->last[1] + engine->slope[1]};
+        if (skips && !engine->leaps) {
+            const float bend = fmaxf(fabsf(left[i] - to[0]), fabsf(right[i] - to[1]));
+            if (bend > 0.02f && bend > 6 * engine->bends) jumps = true;
+            else engine->bends = fmaxf(engine->bends * 0.9995f, bend);
+        }
         if (jumps) {
-            engine->leap[0] = engine->last[0] - left[i], engine->leap[1] = engine->last[1] - right[i];
+            const float next[2] = {i + 1 < frames ? left[i + 1] - left[i] : 0, i + 1 < frames ? right[i + 1] - right[i] : 0};
+            engine->leap[0] = to[0] - left[i], engine->leap[1] = to[1] - right[i];
+            for (int c = 0; c < 2; c++) engine->leapSlope[c] = engine->slope[c] - next[c];
             engine->leaps = kHushFrames;
         }
         if (engine->leaps) {
-            const float gain = (float)engine->leaps-- / kHushFrames;
-            left[i] += engine->leap[0] * gain, right[i] += engine->leap[1] * gain;
+            const unsigned gone = kHushFrames - engine->leaps--;
+            left[i] += eased(engine->leap[0], engine->leapSlope[0], gone), right[i] += eased(engine->leap[1], engine->leapSlope[1], gone);
         }
+        engine->slope[0] = left[i] - engine->last[0], engine->slope[1] = right[i] - engine->last[1];
         engine->last[0] = left[i], engine->last[1] = right[i];
     }
 }
@@ -596,8 +625,7 @@ static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *ri
     storeFloat(&engine->loopPlace, (float)(engine->loopAt / length));
     tellLoop(engine, sums, frames);
     giveRoom(engine, base->headroom, true, frames, left, right);
-    engine->last[0] = left[frames - 1];
-    engine->last[1] = right[frames - 1];
+    keepLast(engine, frames, left, right);
     engine->hush = kHushFrames;
 }
 
@@ -908,7 +936,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         }
         engine->comesAt = engine->keyWaits = 0;
         engine->ranOut = 0;
-        engine->jumped = true;
+        engine->jumped = !engine->tailing;   // the last bars of a song go on over the flush
+        engine->bends = 0.02f;
         startOver(engine, 0);
         engine->waiting = true;   // for as long as there is something to wait for, below
         engine->waited = 0;
@@ -1036,6 +1065,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     // (Spotify seeks, skips, stops, or Sing.x seeks it back to what is heard at a pause), and none is built. Either way
     // never more than the cap, which it drains down to at half speed, every frame still played.
     const uint64_t pulled = written;
+    engine->skipFor = cap == 0 ? MIN(engine->skipFor + frames, 1u << 30) : 0;
     int64_t want = MIN(working ? target : (int64_t)held, cap) - (int64_t)held;
     // Up to twice what plays, and as fast as it goes for the long lead of the stem mode.
     // That one is held back near a song's end, where the next one is not to be read yet: hardly anything is pulled until it is short.
@@ -1203,9 +1233,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         left[i] *= engine->swell;
         right[i] *= engine->swell;
     }
-    smoothSteps(engine, played - frames, pulled, frames, left, right);
-    engine->last[0] = left[frames - 1];
-    engine->last[1] = right[frames - 1];
+    smoothSteps(engine, played - frames, pulled, frames, cap == 0 && engine->skipFor < 2 * engine->renderRate, left, right);
+    keepLast(engine, frames, left, right);
     engine->hush = kHushFrames;
     keepHistory(engine, written, played);
     // The lead given back and the vocals faded out: a straight pull from the next render on.
