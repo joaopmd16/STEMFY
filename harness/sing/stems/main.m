@@ -27,6 +27,7 @@
 #import "Shared/Sing/SGSingClip.h"
 #import "Shared/Sing/SGSingBed.h"
 #import "Shared/Sing/SGSingDrop.h"
+#import "Shared/Sing/SGSingRecipe.h"
 #import "Shared/Sing/SGSingStart.h"
 #import "Shared/Sing/SGSingStretch.h"
 #import "Shared/Sing/SGSingTones.h"
@@ -35,10 +36,11 @@
 
 enum { kRate = 44100, kSlice = 512, kSeconds = 180 };
 static const double kOverAt = 9, kBackAt = 24;   // the mashup asked for and given up, before the first song's mark
-static NSInteger sg_cross = 1, sg_key = 2;
+static NSInteger sg_cross = 1, sg_key = 2, sg_recipe = 1;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
     if ([key isEqualToString:SGKeyStemKey]) return sg_key;
+    if ([key isEqualToString:SGKeyStemRecipe]) return sg_recipe;
     return fallback;
 }
 BOOL SGHidden(NSString *key) { return NO; }
@@ -452,7 +454,7 @@ static int beds(void) {
     SGSingBedPlan plan = {.rate = kRate, .period = 22050, .own = 22050 * 120 / 126.0, .first = 1000, .shift = 2, .bars = 4, .gain = 1};
     SGSingBedTurns(&plan, 8, true, 0.5);
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
-    int bad = !SGSingBedMake(clip, &loop, &plan, &bed);
+    int bad = !SGSingBedMake(clip, &loop, &plan, &bed, NULL);
     if (bad) return printf("bed: not made\n"), bad;
     printf("bed: drums over %d beats, bass at %d, melody at %d over %d, the tempo from %d, thin for %d, in at %d, made in %.0f ms\n", plan.fades[1], plan.turns[2], plan.turns[3], plan.fades[3], plan.glide, plan.breaks, plan.join, (CFAbsoluteTimeGetCurrent() - began) * 1000);
     bad += plan.turns[1] || plan.fades[1] != 4 || plan.turns[2] != 8 || plan.fades[2] || plan.turns[3] != 16 || plan.fades[3] != 4 || plan.glide != 24 || bed.turns[1] != 4;
@@ -466,12 +468,12 @@ static int beds(void) {
         int before = 0;
         for (long i = 0; i < (long)(turn - 0.04 * kRate); i++) before = MAX(before, abs(bed.loop[p][0][i]));
         if (p == kSGSingMashBass) {
-            // None of it in the last beats, and all of it as they end.
+            // Little of it in the last beats, and all of it as they end.
             int thin = 0, whole = 0;
             for (long i = (long)(key + 0.1 * kRate); i < (long)(bed.entry + SGSingBedPlace(&plan, plan.join) - 0.05 * kRate); i++) thin = MAX(thin, abs(bed.loop[p][0][i]));
             for (long i = (long)(bed.entry + SGSingBedPlace(&plan, plan.join)); i < (long)bed.frames; i++) whole = MAX(whole, abs(bed.loop[p][0][i]));
             printf("bed: the bass is %d at most in the last beats, and %d after them\n", thin, whole);
-            bad += thin > 0 || whole < 6300 || whole > 6800;   // as loud as the next song comes in
+            bad += thin > 5600 || thin < 2500 || whole < 7500;
         }
         double first = pitch(bed.loop[p][0], (long)(turn + 2 * kRate), (long)(turn + 3 * kRate)), late = pitch(bed.loop[p][0], (long)(key - kRate), (long)(key - 0.1 * kRate)), after = pitch(bed.loop[p][0], (long)(key + 0.1 * kRate), (long)(key + 0.7 * kRate)),
                alone = pitch(bed.loop[p][0], (long)(bed.entry + SGSingBedPlace(&plan, plan.join) + 0.1 * kRate), (long)bed.frames - 2000);
@@ -483,7 +485,7 @@ static int beds(void) {
     SGSingBedPlan slides = plan;
     slides.slides = true;
     double follows = 0;
-    if (SGSingBedMake(clip, &loop, &slides, &slid)) {
+    if (SGSingBedMake(clip, &loop, &slides, &slid, NULL)) {
         follows = pitch(slid.loop[kSGSingMashRest][0], (long)(slid.entry + SGSingBedPlace(&plan, plan.join) + 0.1 * kRate), (long)slid.frames - 2000);
         for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(slid.loop[p][c]);
     }
@@ -495,12 +497,31 @@ static int beds(void) {
     out.on = true, out.phase = 8;
     SGSingBedTurns(&out, 8, true, 0.5);
     int apart = 0;
-    if (SGSingBedMake(clip, &loop, &out, &on)) {
+    if (SGSingBedMake(clip, &loop, &out, &on, NULL)) {
         for (long i = 0; i < 4 * kRate; i++) apart = MAX(apart, abs(on.loop[kSGSingMashRest][0][(long)on.entry + i] - loop.loop[kSGSingMashRest][0][(8 * 22050 + i) % (long)loop.frames]));
         for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(on.loop[p][c]);
     } else apart = 32767;
     printf("bed: out of a mashup it is %d of 8000 off the loop at most\n", apart);
-    bad += apart > 300;   // going down a little on the way
+    bad += apart > 40;
+    // The same with a melody that only lies over this song's and drums that stay out: thin or silent to the end, and all there after it; and what
+    // is missing of the two is in the spare one.
+    SGSingBase lies;
+    SGSingBedSpare spare;
+    SGSingBedPlan over = plan;
+    over.does[kSGSingMashDrums] = kSGSingKeeps, over.does[kSGSingMashRest] = kSGSingLayers, over.layer[kSGSingMashRest] = 1;
+    if (SGSingBedMake(clip, &loop, &over, &lies, &spare)) {
+        int most[2][2] = {{0}}, missing = 0;
+        const long drops = (long)(lies.entry + SGSingBedPlace(&over, over.join));
+        for (long i = 0; i < (long)lies.frames; i++) {
+            if (labs(i - drops) < 2000) continue;
+            most[0][i > drops] = MAX(most[0][i > drops], abs(lies.loop[kSGSingMashDrums][0][i])), most[1][i > drops] = MAX(most[1][i > drops], abs(lies.loop[kSGSingMashRest][0][i]));
+        }
+        for (uint64_t i = 0; i < spare.frames; i++) missing = MAX(missing, abs(spare.sound[0][i]));
+        printf("bed: drums that stay out are %d before the end and %d after it, a melody lying over (445 Hz of 800 and up) %d and %d; the spare has %d\n", most[0][0], most[0][1], most[1][0], most[1][1], missing);
+        bad += most[0][0] || most[0][1] < 7500 || most[1][0] > 2500 || most[1][0] < 200 || most[1][1] < 7500 || missing < 7500 || lies.turns[kSGSingMashDrums] != over.join || lies.turns[kSGSingMashBass] != over.turns[kSGSingMashBass];
+        for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(lies.loop[p][c]);
+        free(spare.sound[0]), free(spare.sound[1]);
+    } else bad++;
     for (double beat = 0; beat < 40; beat += 0.37) bad += fabs(SGSingBedBeat(&plan, SGSingBedPlace(&plan, beat)) - beat) > 1e-6;
     for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(loop.loop[p][c]), free(bed.loop[p][c]);
     return bad;
@@ -649,6 +670,45 @@ static void levels(const char *name, double from, double to) {
 
 static SGSingStemBar sg_marks[5];
 
+// What the parts of a next song are to do, for songs told by hand: all take over in one key; drums with a tone of their own far off it and
+// many strikes stay out, a melody in the next key with few of them lies over this one's; and the choices that leave nothing to tell.
+static int recipes(void) {
+    SGSingStemFacts mine[kSGSingSheetParts], other[kSGSingSheetParts];
+    static const int kScale[7] = {0, 2, 4, 5, 7, 9, 11};
+    for (int s = 0; s < 2; s++) {
+        for (int p = 0; p < kSGSingSheetParts; p++) {
+            SGSingStemFacts *facts = s ? &other[p] : &mine[p];
+            *facts = (SGSingStemFacts){.heard = true, .loud = 0.1, .share = {0.1, 0.6, 0.3}, .density = 6, .full = 0.6, .tonal = 1};
+            if (p == kSGSingSheetDrums) facts->tonal = 0, facts->share[0] = 0.5, facts->hits[0] = facts->hits[8] = 0.7f;
+            if (p == kSGSingSheetBass) facts->share[0] = 0.8;
+            for (int n = 0; n < 12; n++) facts->notes[n] = -0.34f;
+            for (int k = 0; k < 7; k++) facts->notes[kScale[k]] = 0.24f;
+        }
+    }
+    int bad = 0;
+    void (^say)(const char *, SGSingRecipe) = ^(const char *name, SGSingRecipe recipe) {
+        printf("recipe: %s: the drums %s, the bass %s, the melody %s (%.2f, all %.2f)\n", name, SGSingActionText(recipe.does[1]), SGSingActionText(recipe.does[2]), SGSingActionText(recipe.does[3]), recipe.score, recipe.full);
+    };
+    SGSingRecipe same = SGSingRecipeOf(kSGSingRecipeAuto, mine, other, 0, 0);
+    say("two in one key", same);
+    bad += same.does[1] || same.does[2] || same.does[3];
+    SGSingStemFacts *drums = &other[kSGSingSheetDrums], *melody = &other[kSGSingSheetRest];
+    drums->tonal = 1, drums->share[0] = 0.8, drums->density = 20;
+    for (int n = 0; n < 12; n++) drums->notes[n] = n == 1 ? 0.95f : -0.09f;
+    melody->density = 1, melody->full = 0.2;
+    SGSingRecipe picks = SGSingRecipeOf(kSGSingRecipeAuto, mine, other, 0, 1);
+    say("an 808 off its key, a melody with room in it", picks);
+    bad += picks.does[1] != kSGSingKeeps || picks.does[2] != kSGSingSwaps || picks.does[3] != kSGSingLayers;
+    SGSingRecipe full = SGSingRecipeOf(kSGSingRecipeFull, mine, other, 0, 1), groove = SGSingRecipeOf(kSGSingRecipeGroove, mine, other, 0, 1);
+    bad += full.does[1] || full.does[3] || groove.does[1] || groove.does[2] || groove.does[3] != kSGSingKeeps;
+    float *tone = calloc(4 * kRate, 4);
+    for (int i = 0; i < 4 * kRate; i++) tone[i] = 0.1414f * sinf(2 * (float)M_PI * 997 * i / kRate);
+    const double loud = SGSingLoudness(tone, 4 * kRate, kRate);
+    printf("recipe: a tone of 0.1 at 997 Hz is %.4f loud (0.108)\n", loud);
+    free(tone);
+    return bad + (fabs(loud - 0.108) > 0.002);
+}
+
 // The low end over the way over, against that of the song alone before it: the quietest bar, and the longest hole. And the highest peak of all.
 static int lowEnds(void) {
     const double from = sg_overFrom + (sg_both || sg_pair ? 2.4 : 0), to = sg_joined[1], bar = 1.6;
@@ -677,7 +737,7 @@ static int lowEnds(void) {
     }
     printf("the way over was from %.1f to %.1f s; the low end was %.1f dB before it, %.1f in its quietest %.1f s (at %+.1f), and gone for %.2f s at the most (to %+.1f); the highest peak is %.3f\n", from, to, usual, worst, bar, at - from, hole, holeAt - from, top);
     // As long as the length asked for is, whatever tempo the song was told to have on the way.
-    return (from < 5 || to < from + 8 || to - from > (sg_cross == 1 ? 21 : 56));
+    return (from < 5 || to < from + 8 || to - from > (sg_cross == 1 ? 21 : 56)) + (worst < usual - 9) + (hole > 1.3) + (top >= 0.85) + (blow - held > 7);
 }
 
 // How loud a stretch is, in dB.
@@ -720,6 +780,7 @@ static void writeSound(const char *path) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads"), sg_holds |= !strcmp(argv[i], "held"), sg_clean |= !strcmp(argv[i], "clean"), sg_begins |= !strcmp(argv[i], "begins"), sg_hands |= !strcmp(argv[i], "hands"), sg_loud |= !strcmp(argv[i], "loud"), sg_modes |= !strcmp(argv[i], "modes");
+        for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "groove") || !strcmp(argv[i], "texture")) sg_keeps = true, sg_recipe = argv[i][0] == 'g' ? 2 : 3;
         const char *folder = NULL;
         for (int i = 1; i < argc; i++) {
             sg_holes |= !strcmp(argv[i], "holes");
@@ -728,12 +789,12 @@ int main(int argc, char **argv) {
             if (!strcmp(argv[i], "long")) sg_cross = 0;
             sg_full |= !strcmp(argv[i], "full");
         }
-        if (sg_holes || sg_pair) sg_key = 0;
+        if (sg_holes || sg_pair) sg_key = 0, sg_recipe = sg_full ? 1 : 0;
         const bool worse = sg_holes || sg_pair || sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins || sg_hands || sg_keeps || sg_loud || sg_modes;
         int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
         if (sg_clean) sg_key = 0;
-        if (!worse && !sg_clean) bad += stretches() + beds() + keys() + drops() + windows();
+        if (!worse && !sg_clean) bad += stretches() + beds() + keys() + drops() + windows() + recipes();
         for (int s = 0; s < 3; s++) sg_clean ? makeClean(s) : make(s);
         if (sg_holes) makeParts(0, sg_both ? (int[8]){1, 0, 0, 1, 0, 0, 0, 1} : (int[8]){1, 1, 1, 1, 1, 1, 1, 1}), makeParts(1, (int[8]){0, 0, 0, 1, 0, 1, 0, 0});
         static const char *const kNames[] = {"v", "d", "b"};
@@ -878,7 +939,7 @@ int main(int argc, char **argv) {
         if (sg_begins) {
             printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times, %.2f s at worst\n", sg_from[1], sg_joined[2], sg_drops, sg_drop);
             // Its bar begins anew where it is gone into, a moment after it began.
-            bad += fabs(sg_from[1] - 32) > 0.1 || sg_joined[2] < 35 || sg_joined[2] > 100 || sg_drops > 1 || sg_drop > 2.5;
+            bad += fabs(sg_from[1] - 32) > 0.1 || sg_joined[2] < 35 || sg_joined[2] > 100 || sg_drops > 1 || sg_drop > 1.5;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }
@@ -962,11 +1023,11 @@ int main(int argc, char **argv) {
             printf("song %d came in at %.1f s; %d beats of both, %.0f ms apart at most; its low end drops in by %.1f dB\n", c + 1, joined, both, worst * 1000, rise);
             bad += both < 8 || worst > 0.04 || last > 0.08 || rise < 3;
             for (int k = 8; k >= 1; k--) bad += shares[k] > shares[k + 1] + 0.1;
-            // A part after the other, and all of it going down on the way.
-            if (!c) bad += shares[7] < 0.6 || shares[6] < 0.3 || shares[3] > 0.45 || shares[3] < 0.08 || shares[1] > 0.15;
+            // By itself its melody goes first, and its drums stay for half of the way.
+            if (!c) bad += shares[7] < 0.7 || shares[6] < 0.35 || shares[3] > 0.55 || shares[3] < 0.15 || shares[1] > 0.15;
         }
-        printf("the second song was gone into at %.1f s (40), the third at %.1f s (0)\n", sg_from[1], sg_from[2]);
-        bad += fabs(sg_from[1] - 40) > 0.1 || sg_from[2] != 0;
+        printf("the second song was gone into at %.1f s (40, and a bar sooner), the third at %.1f s (0)\n", sg_from[1], sg_from[2]);
+        bad += fabs(sg_from[1] - 40 + 240 / 126.5) > 0.1 || sg_from[2] != 0;
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;
     }

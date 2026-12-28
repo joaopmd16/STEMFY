@@ -80,6 +80,41 @@ static float *risesOf(const float *mono, uint64_t frames, double rate, int count
     return rises;
 }
 
+// How like itself the sound is `lag` on, against how much of it there is; the best within a hundredth.
+static double likeness(const float *rises, int count, double lag) {
+    double most = -1;
+    for (double by = 0.99; by <= 1.0101; by += 0.0025) {
+        double sum = 0, one = 0, other = 0, at = lag * by;
+        int whole = (int)at;
+        float part = (float)(at - whole);
+        if (count - whole < kEnvelopeRate) return most;
+        for (int i = 0; i + whole + 1 < count; i++) {
+            float next = rises[i + whole] * (1 - part) + rises[i + whole + 1] * part;
+            sum += rises[i] * next;
+            one += rises[i] * rises[i];
+            other += next * next;
+        }
+        most = fmax(most, sum / sqrt(one * other + 1e-12));
+    }
+    return most;
+}
+
+// A step of three where the song counts in fours (a trap's long notes: 97 for 145) is as like itself from step to step as the
+// beat is. A bar tells them apart: four beats on, and eight, the song comes round, and four of the wrong ones are a bar and a half.
+static double byBars(const float *rises, int count, double period) {
+    static const double kTurns[] = {1, 2 / 3.0, 4 / 3.0, 3 / 2.0, 3 / 4.0};
+    double best = period, most = -1;
+    for (int k = 0; k < 5; k++) {
+        double step = period * kTurns[k], bpm = 60 * kEnvelopeRate / step;
+        if (bpm < kSlowest || bpm > kFastest) continue;
+        const double bar = likeness(rises, count, step * 4), two = likeness(rises, count, step * 8);
+        double like = two > -1 ? (bar + two) / 2 : bar;
+        if (!k) like += 0.05;
+        if (like > most) most = like, best = step;
+    }
+    return best;
+}
+
 bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double near, SGSingPulse *pulse) {
     memset(pulse, 0, sizeof *pulse);
     double hop = rate / kEnvelopeRate;
@@ -107,6 +142,7 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
         if (nearStep <= 0) like *= exp(-0.5 * octaves * octaves / (kSpread * kSpread));
         if (like > best) best = like, period = step;
     }
+    if (nearStep <= 0) period = byBars(rises, count, period);
     // Beats laid over it nearby, to a thousandth of the tempo and a frame of the envelope.
     double coarse = period, offset = 0;
     float strongest = -INFINITY;

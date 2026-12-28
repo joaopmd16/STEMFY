@@ -44,9 +44,9 @@ static const SGModelFile kStemsFiles[kFileCount] = {
 
 // Indexed by SGSingModelKind. The full model's names are the ones it had before there was a choice.
 static const SGModelFiles kModels[] = {
-    {@"separator-ane.mlmodelc", @"download-ane", @"spotifyglass.sing.downloadPaused", kFullFiles, kFileCount},
-    {@"separator-light.mlmodelc", @"download-light", @"spotifyglass.sing.light.downloadPaused", kLightFiles, kFileCount},
-    {@"separator-stems.mlmodelc", @"download-stems", @"spotifyglass.sing.stems.downloadPaused", kStemsFiles, kFileCount},
+    {@"separator-ane.mlmodelc", @"download-ane", @"spotifyglass.sing.downloadPaused", kFullFiles, .count = kFileCount},
+    {@"separator-light.mlmodelc", @"download-light", @"spotifyglass.sing.light.downloadPaused", kLightFiles, .count = kFileCount},
+    {@"separator-stems.mlmodelc", @"download-stems", @"spotifyglass.sing.stems.downloadPaused", kStemsFiles, .count = kFileCount},
 };
 // The old model's, checked by size only: it was checked as it came in.
 static const SGModelFile kOldFiles[] = {

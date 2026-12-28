@@ -236,6 +236,9 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 #define SGKeyStemSwap @"spotifyglass.sing.stem.swap"
 #define SGKeyStemCross @"spotifyglass.sing.stem.cross"
 #define SGKeyStemKey @"spotifyglass.sing.stem.key"
+// What the parts of the next song do on the way over (SGSingRecipe.h's SGSingStrategy): as goes best (0), all take over (1), its drums and its
+// bass alone (2), or they only lie over this song's (3).
+#define SGKeyStemRecipe @"spotifyglass.sing.stem.recipe"
 // The song's stretch as the stem mode's player shows it, in seconds: where it is, where the next song comes in (-1 for nowhere) and
 // where that one takes over. `from`, the second of the song that it begins at.
 typedef struct { BOOL known; double at, mark, to, from; } SGSingStemBar;
