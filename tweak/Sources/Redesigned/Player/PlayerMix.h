@@ -61,11 +61,12 @@ UIImage *SGRMashupSign(void);                  // the two circles that cross, a 
 @end
 static const CGFloat SGRStemReach = 1.6;
 float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them, -1 where no sound comes to be read
-// Behind the discs: patches of the song's colors that drift, and the next song's in their place as that takes over. `share`, this one's.
+// Behind the discs: dark, and each part's light runs outward over it as that part sounds, in the colors of the song it is of.
 @interface SGRStemField : UIView
-- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share;
-- (void)lightFrom:(CGPoint)center;
-- (void)flow:(double)seconds loud:(float)loud two:(BOOL)two;   // for each frame drawn
+// `share`, how much of what is heard is this song's; `parts`, those that are the next one's by now, a bit each.
+- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share parts:(unsigned)parts;
+- (void)lightFrom:(CGPoint)center out:(CGFloat)out;            // `out`, how far from there it begins
+- (void)flow:(double)seconds levels:(const float *)levels;     // for each frame drawn: how loud each part is, 0 to 1, NULL for silence
 @end
 // The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
 // put away while the lyrics are open; and looked at again.

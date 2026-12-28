@@ -3,38 +3,17 @@
 //     The edge     the cover drawn out of its edge along every radius, as a zoom does: two pictures of that (PlayerStems.m makes them), a
 //                  short one that is always there and a long one that comes with the sound, each a little larger the louder it is. They lie
 //                  over the disc, which has no line where it ends
-//     The field    three soft patches of the cover's main colors that drift and change their shape, over a dark one of the first; those of
-//                  the next song come through in their place, one after the other, as that song takes over
+//     The field    dark, in the cover's color, and each part lights its own side of it: what it plays runs outward from it to the screen's
+//                  edge, so a kick is a wave that goes down and a held note a light that stays. In the colors of the song the part is of
 //
-// Both are pictures the render server lays together: all that is done for a frame is to move them. Their owner tells them each frame, and only
-// while the song plays. Threading: main thread only.
+// The edge is pictures the render server lays together, which are only moved; the field a small picture drawn thirty times a second. Their
+// owner tells them each frame, and only while the song plays. Threading: main thread only.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "PlayerMix.h"
 #import "SGRSpectrum.h"
 
-// White in the middle and gone at its edge, for the halo's color to be laid on.
-static UIImage *lightImage(void) {
-    static UIImage *light;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        const CGFloat side = 160;
-        UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)] imageWithActions:^(UIGraphicsImageRendererContext *context) {
-            NSArray *colors = @[(id)[UIColor colorWithWhite:1 alpha:1].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.75].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.32].CGColor,
-                                (id)[UIColor colorWithWhite:1 alpha:0.09].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
-            const CGFloat at[] = {0, 0.45, 0.66, 0.84, 1};
-            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, at);
-            CGContextDrawRadialGradient(context.CGContext, gradient, CGPointMake(side / 2, side / 2), 0, CGPointMake(side / 2, side / 2), side / 2, 0);
-            CGGradientRelease(gradient);
-            CGColorSpaceRelease(space);
-        }];
-        light = [drawn imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    });
-    return light;
-}
-
-// The halo: nothing over the disc, whose edge is at two thirds of it, and from there out as the light above.
+// The halo: nothing over the disc, whose edge is at two thirds of it, and from there out a light that is soon gone.
 static UIImage *haloImage(void) {
     static UIImage *halo;
     static dispatch_once_t once;
@@ -144,108 +123,215 @@ float SGRStemBands(float bands[]) {
 
 #pragma mark - the field
 
-enum { kPatches = 3 };
+// It is worked out small and laid out large by the render server, which makes it soft. For each of its points it is known ahead which
+// parts' light falls there, how much of it, and how long that takes from the part to there.
+enum { kWide = 80, kMostTall = 220, kPast = 128 };
+static const double kPastRate = 100, kFieldRate = 30;    // the moments kept in a second, and the pictures drawn
+static const float kCrosses = 1.25f;                     // of the screen's width, how far the light gets in a second
+static const float kRests = 0.13f;                       // how much of it there is with nothing heard
+
+typedef struct { float weight[2]; uint8_t part[2], late; } Point;
+typedef struct { float r, g, b; } Light;
 
 @implementation SGRStemField {
-    UIImageView *_patches[2][kPatches];   // of two songs, in the same places
     NSArray<UIColor *> *_colors[2];
     int _front;                           // which of the two is the song that plays
-    float _shows[2][kPatches], _goes, _loud;
-    double _drifts;
+    unsigned _next;                       // the parts that are the other's, a bit each
+    float _goes;
     CGPoint _center;
+    CGFloat _out, _outTo;                 // from there to where the light begins
+    float _past[kSGSingMixParts][kPast], _fast[kSGSingMixParts], _usual[kSGSingMixParts], _comes[kSGSingMixParts], _over[kSGSingMixParts], _dark;
+    int _now;                             // the latest moment in _past
+    double _left, _since, _runs;
+    Point *_points;
+    int _tall;
+    CGSize _mapOf;
+    CGPoint _mapFrom;
+    CGFloat _mapOut;
+    BOOL _stale;
+    CGContextRef _picture;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO;
     self.clipsToBounds = YES;
-    self.backgroundColor = [UIColor colorWithWhite:0.03 alpha:0.96];
-    for (int s = 0; s < 2; s++) {
-        for (int i = 0; i < kPatches; i++) {
-            _patches[s][i] = [[UIImageView alloc] initWithImage:lightImage()];
-            _patches[s][i].alpha = 0;
-            [self addSubview:_patches[s][i]];
-        }
-    }
+    self.backgroundColor = [UIColor colorWithWhite:0.04 alpha:1];
+    self.layer.contentsGravity = kCAGravityResize;
+    self.layer.magnificationFilter = kCAFilterLinear;
+    _stale = YES;
     return self;
 }
 
+- (void)dealloc {
+    free(_points);
+    if (_picture) CGContextRelease(_picture);
+}
+
 // A cover's color as the field has it: fuller than it is there, but a gray one stays gray; and never so light that white words are lost on it.
-static UIColor *full(UIColor *color, CGFloat bright, CGFloat alpha) {
-    CGFloat h = 0, s = 0, b = 0, a = 0;
-    if (![color getHue:&h saturation:&s brightness:&b alpha:&a]) h = s = 0, b = 0.5;
-    return [UIColor colorWithHue:h saturation:s < 0.12 ? s : MIN(1, s * 1.25 + 0.12) brightness:MIN(0.7, MAX(b, 0.34)) * bright alpha:alpha];
+static Light lit(UIColor *color, CGFloat most, CGFloat bright) {
+    CGFloat h = 0, s = 0, b = 0, a = 0, rgb[3] = {0};
+    if (![color getHue:&h saturation:&s brightness:&b alpha:&a]) h = s = 0, b = 0.4;
+    UIColor *full = [UIColor colorWithHue:h saturation:s < 0.12 ? s : MIN(1, s * 1.2 + 0.1) brightness:MIN(most, MAX(b, 0.36)) * bright alpha:1];
+    [full getRed:&rgb[0] green:&rgb[1] blue:&rgb[2] alpha:&a];
+    return (Light){(float)rgb[0], (float)rgb[1], (float)rgb[2]};
 }
 
-static UIColor *between(UIColor *one, UIColor *other, CGFloat part) {
-    CGFloat a[4] = {0}, b[4] = {0};
-    [one getRed:&a[0] green:&a[1] blue:&a[2] alpha:&a[3]];
-    [other getRed:&b[0] green:&b[1] blue:&b[2] alpha:&b[3]];
-    for (int i = 0; i < 4; i++) a[i] += (b[i] - a[i]) * part;
-    return [UIColor colorWithRed:a[0] green:a[1] blue:a[2] alpha:a[3]];
+static Light between(Light one, Light other, float part) {
+    return (Light){one.r + (other.r - one.r) * part, one.g + (other.g - one.g) * part, one.b + (other.b - one.b) * part};
 }
 
-- (void)setColors:(NSArray<UIColor *> *)colors of:(int)which {
-    _colors[which] = colors;
-    for (int i = 0; i < kPatches && colors.count; i++) _patches[which][i].tintColor = full(colors[(NSUInteger)i % colors.count], 1, 1);
+static float smooth(float x) {
+    x = fmaxf(0, fminf(x, 1));
+    return x * x * (3 - 2 * x);
 }
 
-- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share {
+- (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share parts:(unsigned)parts {
     // The one that was coming is the one there is by now, and what is seen of it goes on from there.
     if (colors.count && ![colors isEqualToArray:_colors[_front]]) {
-        if ([colors isEqualToArray:_colors[1 - _front]]) _front = 1 - _front;
-        else [self setColors:colors of:_front];
+        if ([colors isEqualToArray:_colors[1 - _front]]) {
+            _front = 1 - _front;
+            for (int p = 0; p < kSGSingMixParts; p++) _over[p] = 1 - _over[p];
+            _dark = 1 - _dark;
+            _next = ~_next & ((1u << kSGSingMixParts) - 1);
+        } else {
+            _colors[_front] = colors;
+        }
+        _stale = YES;
     }
-    if (next.count && ![next isEqualToArray:_colors[1 - _front]]) [self setColors:next of:1 - _front];
-    _goes = next.count ? (float)fmax(0, fmin(1 - share, 1)) : 0;
-    if (!_colors[1 - _front].count) _goes = 0;
+    if (next.count && ![next isEqualToArray:_colors[1 - _front]]) _colors[1 - _front] = next, _stale = YES;
+    if (!next.count || !_colors[1 - _front].count) parts = 0, share = 1;
+    _goes = (float)fmax(0, fmin(1 - share, 1));
+    // What is new there is seen to come: more of its light for a while, and that light trembles.
+    for (int p = 0; p < kSGSingMixParts; p++) if ((parts & ~_next) >> p & 1) _comes[p] = 1;
+    _next = parts;
 }
 
-- (void)lightFrom:(CGPoint)center {
-    if (fabs(center.x - _center.x) < 0.5 && fabs(center.y - _center.y) < 0.5) return;
-    _center = center;
-    [self flow:0 loud:_loud two:NO];
+- (void)lightFrom:(CGPoint)center out:(CGFloat)out {
+    if (fabs(center.x - _center.x) >= 0.5 || fabs(center.y - _center.y) >= 0.5) _center = center, _stale = YES;
+    if (_out <= 0) _out = out;
+    if (fabs(out - _outTo) >= 0.5) _outTo = out, _stale = YES;
 }
 
-- (void)flow:(double)seconds loud:(float)loud two:(BOOL)two {
+// Up lies the voice, down the drums, on the left the bass and on the right the melody, as the parts do.
+- (BOOL)map {
     const CGSize size = self.bounds.size;
-    if (size.width < 1) return;
-    _loud += (loud - _loud) * (1 - expf(-(float)seconds / (loud > _loud ? 0.06f : 0.45f)));
-    _drifts += fmin(seconds, 0.1) * (two ? 1.5 : 1);
-    // Round the disc, at one side and low on the other: where each of them is about, as shares of the screen, and how it wanders.
-    static const float kAt[kPatches][2] = {{-0.18f, -0.10f}, {0.42f, 0.16f}, {-0.22f, 0.40f}}, kWay[kPatches][2] = {{0.34f, 0.17f}, {0.38f, 0.24f}, {0.40f, 0.18f}};
-    static const float kSpeed[kPatches][2] = {{0.41f, 0.29f}, {0.31f, 0.47f}, {0.37f, 0.23f}}, kSide[kPatches] = {1.75f, 1.5f, 1.6f};
+    if (size.width < 1 || size.height < 1) return NO;
+    const int tall = (int)MAX(8, MIN(kMostTall, round(size.height / size.width * kWide)));
+    if (_points && tall == _tall && CGSizeEqualToSize(size, _mapOf) && CGPointEqualToPoint(_center, _mapFrom) && fabs(_out - _mapOut) < 1.5) return YES;
+    if (!_points || tall != _tall) {
+        free(_points);
+        _points = malloc((size_t)(kWide * tall) * sizeof(Point));
+        if (_picture) CGContextRelease(_picture);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        _picture = CGBitmapContextCreate(NULL, kWide, (size_t)tall, 8, 0, space, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+        CGColorSpaceRelease(space);
+        _tall = tall;
+        if (!_points || !_picture) {
+            free(_points);
+            _points = NULL;
+            return NO;
+        }
+    }
+    _mapOf = size, _mapFrom = _center, _mapOut = _out;
+    const float wide = (float)size.width, step = kCrosses * wide / (float)kPastRate;
+    for (int y = 0; y < tall; y++) {
+        for (int x = 0; x < kWide; x++) {
+            const float dx = ((float)x + 0.5f) / kWide * wide - (float)_center.x, dy = ((float)y + 0.5f) / (float)tall * (float)size.height - (float)_center.y;
+            const float far = sqrtf(dx * dx + dy * dy), past = far - (float)_out;
+            const float along[kSGSingMixParts] = {-dy, dy, -dx, dx};
+            // Fainter the farther it got, and from nothing at the middle.
+            const float shines = (1 - 0.5f * smooth(past / (1.5f * wide))) * smooth(1 + past / (0.2f * wide));
+            Point *point = &_points[y * kWide + x];
+            *point = (Point){{0, 0}, {0, 0}, (uint8_t)fmaxf(0, fminf(past / step, kPast - 2))};
+            for (int p = 0; p < kSGSingMixParts; p++) {
+                const float weight = far > 1 ? shines * smooth((along[p] / far - 0.6f) / 0.34f) : 0;
+                if (weight > point->weight[0]) {
+                    point->weight[1] = point->weight[0], point->part[1] = point->part[0];
+                    point->weight[0] = weight, point->part[0] = (uint8_t)p;
+                } else if (weight > point->weight[1]) {
+                    point->weight[1] = weight, point->part[1] = (uint8_t)p;
+                }
+            }
+        }
+    }
+    _stale = YES;
+    return YES;
+}
+
+- (void)draw {
+    if (![self map]) return;
+    NSArray<UIColor *> *own = _colors[_front], *other = _colors[1 - _front];
+    UIColor *none = [UIColor colorWithWhite:0.4 alpha:1];
+    Light lights[kSGSingMixParts];
+    for (int p = 0; p < kSGSingMixParts; p++) {
+        // The beat in the cover's first color, and what is played and sung over it in its second.
+        const NSUInteger which = p == SGSingMixDrums || p == SGSingMixBass ? 0 : 1;
+        const Light mine = lit(own.count ? own[which % own.count] : none, 0.6, 1);
+        lights[p] = other.count && _over[p] > 0.004f ? between(mine, lit(other[which % other.count], 0.6, 1), _over[p]) : mine;
+    }
+    Light dark = lit(own.firstObject ?: none, 0.5, 0.2);
+    if (other.count && _dark > 0.004f) dark = between(dark, lit(other.firstObject, 0.5, 0.2), _dark);
+    uint8_t *rows = CGBitmapContextGetData(_picture);
+    const size_t row = CGBitmapContextGetBytesPerRow(_picture);
+    for (int y = 0; y < _tall; y++) {
+        uint8_t *to = rows + (size_t)y * row;
+        for (int x = 0; x < kWide; x++, to += 4) {
+            const Point *point = &_points[y * kWide + x];
+            float r = dark.r, g = dark.g, b = dark.b;
+            const int at = (_now - point->late + kPast) % kPast;
+            for (int k = 0; k < 2 && point->weight[k] > 0.004f; k++) {
+                const int p = point->part[k];
+                const float is = point->weight[k] * fminf(1, kRests + (1 - kRests) * _past[p][at]);
+                r += (lights[p].r - dark.r) * is, g += (lights[p].g - dark.g) * is, b += (lights[p].b - dark.b) * is;
+            }
+            // Half a step this way or that by turns, for the dark not to show its steps.
+            const float by = ((x + y) & 1) ? 0.75f : 0.25f;
+            to[0] = (uint8_t)fmaxf(0, fminf(b * 255 + by, 255)), to[1] = (uint8_t)fmaxf(0, fminf(g * 255 + by, 255)), to[2] = (uint8_t)fmaxf(0, fminf(r * 255 + by, 255)), to[3] = 255;
+        }
+    }
+    CGImageRef image = CGBitmapContextCreateImage(_picture);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    float next = 0;
-    for (int i = 0; i < kPatches; i++) {
-        const double t = _drifts, slow = 0.5 * sin(t * 0.17 + 2.1 * i);
-        const CGFloat x = _center.x + size.width * (kAt[i][0] + kWay[i][0] * sin(t * kSpeed[i][0] + 1.9 * i + slow)), y = _center.y + size.height * (kAt[i][1] + kWay[i][1] * sin(t * kSpeed[i][1] + 2.7 * i - slow));
-        const CGFloat side = size.width * kSide[i], wide = 1 + 0.3 * sin(t * 0.33 + 1.3 * i), tall = 1.15 + 0.35 * sin(t * 0.27 + 2.2 * i + 1), swells = 1 + 0.07 * _loud;
-        const CGAffineTransform shape = CGAffineTransformScale(CGAffineTransformMakeRotation(0.6 * sin(t * 0.19 + i)), wide * swells, tall * swells);
-        // One after the other goes over into the next song's.
-        const float over = fmaxf(0, fminf(1.7f * _goes - 0.35f * (float)i, 1));
-        for (int s = 0; s < 2; s++) {
-            const float to = s == _front ? 1 - over : over;
-            _shows[s][i] += seconds > 0 ? (to - _shows[s][i]) * (1 - expf(-(float)seconds / 0.9f)) : _shows[s][i] == 0 && to == 1 ? 1 : 0;
-            UIImageView *patch = _patches[s][i];
-            const CGFloat alpha = _shows[s][i] < 0.004f || !_colors[s].count ? 0 : _shows[s][i] * (0.74 + 0.22 * _loud);
-            if (patch.alpha != alpha) patch.alpha = alpha;
-            if (alpha == 0) continue;
-            if (patch.bounds.size.width != side) patch.bounds = CGRectMake(0, 0, side, side);
-            patch.center = CGPointMake(x, y);
-            patch.transform = shape;
-        }
-        next += _shows[1 - _front][i] / kPatches;
-    }
-    UIColor *own = _colors[_front].firstObject, *other = _colors[1 - _front].firstObject;
-    if (own) self.backgroundColor = other && next > 0.01f ? between(full(own, 0.34, 0.97), full(other, 0.34, 0.97), next) : full(own, 0.34, 0.97);
+    self.layer.contents = (__bridge id)image;
     [CATransaction commit];
+    CGImageRelease(image);
+    _stale = NO;
+}
+
+- (void)flow:(double)seconds levels:(const float *)levels {
+    const float took = (float)fmin(seconds, 0.1);
+    _runs += took;
+    BOOL moves = NO;
+    for (int p = 0; p < kSGSingMixParts; p++) {
+        const float level = levels ? levels[p] : 0;
+        _fast[p] += (level - _fast[p]) * (1 - expf(-took / (level > _fast[p] ? 0.02f : 0.14f)));
+        _usual[p] += (level - _usual[p]) * (1 - expf(-took / 1.1f));
+        const float to = _next >> p & 1 ? 1 : 0;
+        if (fabsf(to - _over[p]) > 0.004f) _over[p] += (to - _over[p]) * (1 - expf(-took / 0.35f)), moves = YES;
+        _comes[p] = fmaxf(0, _comes[p] - took / 3);
+    }
+    if (fabsf(_goes - _dark) > 0.004f) _dark += (_goes - _dark) * (1 - expf(-took / 0.9f)), moves = YES;
+    if (fabs(_outTo - _out) > 0.5) _out += (_outTo - _out) * (1 - exp(-took / 0.12)), moves = YES;
+    // What each part did in the last moment goes on outward from it: how loud it is, and much more how much louder than it was.
+    for (_left += took * kPastRate; _left >= 1; _left -= 1) {
+        _now = (_now + 1) % kPast;
+        for (int p = 0; p < kSGSingMixParts; p++) {
+            const float trembles = _comes[p] * _fast[p] * (0.3f + 0.3f * sinf((float)fmod((_runs - _left / kPastRate) * 2 * M_PI * 4, 2 * M_PI)));
+            const float is = (0.3f * _fast[p] + 1.7f * fmaxf(0, _fast[p] - 0.85f * _usual[p])) * (1 + 0.5f * _comes[p]) + trembles, was = _past[p][(_now + kPast - 1) % kPast];
+            _past[p][_now] = was + (fminf(1, is) - was) * 0.35f;
+        }
+    }
+    for (int p = 0; p < kSGSingMixParts && !moves; p++) for (int k = 0; k < kPast && !moves; k += 4) moves = _past[p][k] > 0.004f;
+    _since += took;
+    if (_since < 0.8 / kFieldRate || (!moves && !_stale)) return;
+    _since = 0;
+    [self draw];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    [self flow:0 loud:_loud two:NO];
+    [self draw];
 }
 
 @end

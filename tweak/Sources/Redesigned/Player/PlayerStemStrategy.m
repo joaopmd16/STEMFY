@@ -107,8 +107,13 @@ static int heardKey(int key) {
     _clock = [[SGRCamelotClock alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 0)];
     [_clock refresh];
     [self leadWithPreview:_clock below:nil];
+    // It lies on the sheet's glass: what a page has behind its preview is black there, and is only for one that stays as the rows go under it.
+    for (UIView *view in _clock.superview.subviews) if (view != _clock) view.hidden = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(changed) name:SGSingMashupDidChangeNotification object:nil];
 }
+
+// SGModPage's: the clock goes with the rows.
+- (BOOL)previewStays { return NO; }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];

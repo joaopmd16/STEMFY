@@ -618,7 +618,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed);
     if (solo != engine->soloNow || off != engine->offNow) {
         bool back = atomic_load_explicit(&engine->backAtOnce, memory_order_relaxed), grid = frames == 0 || onGrid(engine, position, frames);
-        if (grid || (back && solo < 0)) engine->soloNow = solo;
+        // Heard by itself the moment a finger is on it: a beat's wait there is felt as the player being slow.
+        if (grid || solo >= 0 || back) engine->soloNow = solo;
         if (grid || (back && !off)) engine->offNow = off;
     }
     solo = engine->soloNow;

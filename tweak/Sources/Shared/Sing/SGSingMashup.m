@@ -35,6 +35,7 @@
 static const double kEvery = 0.1;
 static const double kHeardIn = 4.4, kHeardMost = 29;        // seconds a beat is first heard in, and the most it is heard in
 static const double kHeardAgain = 20;                       // and with this many in, it is asked for afresh, once: the model costs seconds of the CPU
+static const double kHeardMore = 10;                        // and this many are enough to tell it by whole bars without that
 static const double kSettles = 3;                           // seconds between looks at whether the loop is still on the beat
 static const double kSettledOver = 8;
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
@@ -119,6 +120,7 @@ static struct {
     BOOL begun, known;
     uint64_t start, keptTo, from, heard, total, settled;
     int looks, misses;               // the times a beat was looked for, and not found
+    BOOL modeled, again;             // the model told it; and it was heard again without it, from more of the song
     double beat, period;             // the position of a bar's first beat, and the frames from beat to beat
     float notes[12];
 } sg_song;
@@ -234,7 +236,7 @@ typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
 // In SGSingMixPart's order, the vocals, the drums, the bass, the rest: as in a way over made in advance, the drums, the bass, the melody, and
 // the voice at the end.
 static const Way kWay = {{2, 0, 0.25, 0.5}, {2, 0.06, 0.004, 0.2}};
-static const float kHeadroom = 0.22f;
+static const float kHeadroom = 0.08f;
 // How loud the next song may come in for the one before to be followed by one as loud; and its voice: in the bar before its first one up to a
 // third of itself, and up from there over some bars, as this one's leaves a bar before that.
 static const float kLeastEnters = 0.3f, kMostEnters = 1.3f, kSings = 0.34f;
@@ -317,7 +319,7 @@ static NSMutableDictionary<NSString *, NSDictionary *> *sg_facts;   // under its
 
 static NSURL *factsFile(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
-    return [support URLByAppendingPathComponent:@"Vitrine/Sing/songs.plist"];
+    return [support URLByAppendingPathComponent:@"Vitrine/Sing/songs-2.plist"];
 }
 
 static NSMutableDictionary<NSString *, NSDictionary *> *facts(void) {
@@ -340,13 +342,23 @@ SGSingSongFacts SGSingFactsOf(NSString *uri) {
     return (SGSingSongFacts){bpm.doubleValue, key.intValue};
 }
 
-// `heard`, from the song itself, rather than from its clip or from Spotify's analysis, which say nothing against that.
-static void keepFactsOf(NSString *uri, double bpm, int key, BOOL heard) {
+// Who says so, the surer the higher: one says nothing against a surer one.
+typedef enum { ToldBySpotify, HeardInClip, HeardInSong, ModeledInClip, ModeledInSong } Says;
+
+static Says saysOf(NSString *uri) {
+    @synchronized (facts()) {
+        NSNumber *by = uri ? facts()[uri][@"by"] : nil;
+        return [by isKindOfClass:NSNumber.class] ? (Says)by.intValue : ToldBySpotify;
+    }
+}
+
+static void keepFactsOf(NSString *uri, double bpm, int key, Says by) {
     if (!uri || bpm <= 0) return;
-    NSDictionary *now = @{@"bpm": @(round(10 * bpm) / 10), @"key": @(key)};
+    const BOOL heard = by == HeardInSong || by == ModeledInSong;
+    NSDictionary *now = @{@"bpm": @(round(10 * bpm) / 10), @"key": @(key), @"by": @(by)};
     NSDictionary *all;
     @synchronized (facts()) {
-        if ((!heard && facts()[uri]) || [facts()[uri] isEqualToDictionary:now]) return;
+        if ((facts()[uri] && (by < saysOf(uri) || by == ToldBySpotify)) || [facts()[uri] isEqualToDictionary:now]) return;
         if (facts().count >= kSongsKept) [facts() removeObjectForKey:facts().allKeys.firstObject];
         facts()[uri] = now;
         all = [facts() copy];
@@ -358,8 +370,15 @@ static void keepFactsOf(NSString *uri, double bpm, int key, BOOL heard) {
     if (heard) onMain(^{ tell(); });
 }
 
-static void keepFacts(void) { keepFactsOf(sg_uri, 60 * sg_rate / sg_song.period, SGSingKeyOf(sg_song.notes), YES); }
-static void keepTold(NSString *uri, double bpm, int key) { keepFactsOf(uri, bpm, key, NO); }
+// A song is counted as it is felt: a trap at 145 beats a minute, whose snare falls on the third of four, at 72.
+static const double kFeltFast = 130;
+static BOOL feltAtHalf(void);
+
+static void keepFacts(void) {
+    const double bpm = 60 * sg_rate / sg_song.period;
+    keepFactsOf(sg_uri, bpm > kFeltFast && feltAtHalf() ? bpm / 2 : bpm, SGSingKeyOf(sg_song.notes), sg_song.modeled ? ModeledInSong : HeardInSong);
+}
+static void keepTold(NSString *uri, double bpm, int key) { keepFactsOf(uri, bpm, key, ToldBySpotify); }
 
 NSString *SGSingKeyText(int key) {
     return key < 0 ? nil : [NSString stringWithFormat:@"%d%@", SGSingCamelot(key), key < 12 ? @"B" : @"A"];
@@ -466,8 +485,10 @@ static void take(SGSingEnginePlace at) {
             if (now.generation != sg_song.generation) return;
             uint64_t start = sg_song.start;
             BOOL known = sg_song.known;
+            const BOOL modeled = sg_song.modeled;
             double beat = sg_song.beat, period = sg_song.period;
             begin(now.generation, MAX(now.base, now.played));
+            sg_song.modeled = modeled;
             sg_song.start = start;
             sg_song.known = known, sg_song.beat = beat, sg_song.period = period;
             return;
@@ -508,9 +529,11 @@ static void takeUpPulse(SGSingPulse pulse, uint64_t from, BOOL model, double hea
     // A song whose tempo was known stays at it when only the count is another, half or double.
     BOOL news = !sg_song.known || fabs(log2(pulse.period / sg_song.period)) > 0.01;
     sg_song.known = YES;
+    sg_song.modeled = model;
     sg_song.beat = (double)from + pulse.beat;
     sg_song.period = pulse.period;
     sg_song.settled = sg_song.keptTo;
+    if (sg_now == SGSingStemAlone && !sg_auto) SGSingEngineSetTrim(sg_engine, evenTrim(), 1.5);
     SGSingTonesNotes(sg_music.heard < 3 ? &sg_voice : &sg_music, sg_song.notes);
     if (news) SGLog(@"stems: %.1f beats a minute, %@, told %@ from %.1f s in %.0f ms", 60 * sg_rate / pulse.period, SGSingKeyText(SGSingKeyOf(sg_song.notes)),
                     model ? @"by the model" : @"without the model", heard / sg_rate, (CFAbsoluteTimeGetCurrent() - began) * 1000);
@@ -525,6 +548,12 @@ static BOOL hearQuick(double near) {
     SGSingSharpenPulse(sg_rest, sg_song.heard, sg_rate, &pulse);
     takeUpPulse(pulse, sg_song.from, NO, sg_song.heard, began);
     return YES;
+}
+
+// The beat of this song as it was told before by the model, in it or in its clip: 0 where it was not.
+static double knownPeriod(void) {
+    const double bpm = saysOf(sg_uri) >= ModeledInClip ? SGSingFactsOf(sg_uri).bpm : 0;
+    return bpm > 0 ? 60 * sg_rate / bpm : 0;
 }
 
 // A song with none to hear, a voice and a piano: what comes in under it has one of its own, the next song's where that is known.
@@ -584,6 +613,7 @@ static void settle(void) {
     sg_song.beat += bars * bar + off / 2;
     sg_song.period += (pulse.period - sg_song.period) / 4;
     sg_song.settled = sg_song.keptTo;
+    if (sg_now == SGSingStemAlone && !sg_auto) SGSingEngineSetTrim(sg_engine, evenTrim(), 0.6);
 }
 
 static void slideLoop(void) {
@@ -653,6 +683,20 @@ static void tellHold(SGSingEngine *engine) {
 }
 
 static void fadeAll(double seconds);
+// Every song is heard about as loud as every other, and as two of them together: most are mastered to the very top of full scale, where one
+// alone was twice as loud as the way over to it, and the limiter after all this (SGSingGlide.m) worked without a rest, which is heard as a
+// crackle. As SGSingLoudness has it, what comes to some 12.5 LUFS under full scale; a song under that stays as it is.
+static const double kEven = 0.216;
+
+static float evenTrim(void) {
+    static NSString *of;
+    static double most;
+    if (of != sg_uri && ![of isEqualToString:sg_uri]) of = sg_uri, most = clipOf(sg_uri).loud;
+    // By the loudest there was of it: a quiet verse is not turned up, nor what follows it down.
+    if (sg_song.heard > 3 * sg_rate) most = fmax(most, SGSingLoudness(sg_whole, sg_song.heard, sg_rate));
+    return most > 0 ? (float)fmax(0.35, fmin(kEven / most, 1)) : 1;
+}
+
 static void setPaceIn(double to, double seconds);
 
 static void alone(void) {
@@ -718,8 +762,6 @@ static double onBar(double at, double mark, double to, double shownMark, double 
 }
 
 static SGSingClip *clipOf(NSString *uri);
-static BOOL feltAtHalf(void);
-
 static NSString *nextOne(void) { return sg_goesTo ?: sg_under ?: sg_likeliest; }
 
 static SGSingPair pairNow(void) {
@@ -732,9 +774,9 @@ static SGSingPair pairNow(void) {
         float notes[12];
         SGSingTonesNotes(&clip->tones, notes);
         pair.otherKey = SGSingKeyOf(notes), pair.otherBpm = 60 * kSGSingRate / clip->pulse.period;
-        keepFactsOf(next, pair.otherBpm, pair.otherKey, NO);
+        keepFactsOf(next, clip.half ? pair.otherBpm / 2 : pair.otherBpm, pair.otherKey, clip.modeled ? ModeledInClip : HeardInClip);
     }
-    pair.half = pair.bpm > 150 && feltAtHalf();
+    pair.half = pair.bpm > kFeltFast && feltAtHalf();
     return pair;
 }
 
@@ -813,7 +855,8 @@ static Plan planNow(void) {
         return plan;
     }
     // It ends with a phrase, of the song or of what is left of it.
-    const double soonest = from + (window.shared + 2) * bar + sg_shown.more * sg_rate, phrase = phraseNear(end, soonest, last, bar, window.phrase);
+    // The song has most of its bars to itself before that, however near a phrase of it ends.
+    const double soonest = from + (window.shared + (parts ? MAX(2, window.alone - 2) : 2)) * bar + sg_shown.more * sg_rate, phrase = phraseNear(end, soonest, last, bar, window.phrase);
     plan.end = phrase > 0 && (!parts || fabs(phrase - end) <= 1.01 * window.phrase * bar) ? phrase : sg_song.beat + floor((end - sg_song.beat) / bar + 0.3) * bar;
     plan.mark = plan.end - window.shared * bar;
     return plan;
@@ -1165,10 +1208,11 @@ static BOOL singAhead(SGSingLoop *tail, SGSingLoop *into, double entry, double a
     return done;
 }
 
-// The next song comes in as loud as what it follows, and from there to as loud as it is, over some bars.
+// The next song comes in as loud as what it follows, and from there to as loud as every song is, over some bars.
 static void comeUp(float enters) {
     const double bars = kLoudOver * 4 * sg_song.period / sg_rate;
-    SGSingEngineSetTrim(sg_engine, 1, fmax(0.15, fabs(20 * log10(fmax(enters, 0.1))) / fmax(bars, 6)));
+    const float to = evenTrim();
+    SGSingEngineSetTrim(sg_engine, to, fmax(0.15, fabs(20 * log10(to / fmax(enters, 0.1))) / fmax(bars, 6)));
 }
 
 // The tail's bars at the new song's tempo and key, and on the way there.
@@ -1368,6 +1412,16 @@ static BOOL feltAtHalf(void) {
     float hits[32];
     const float *rest = sg_rest;
     if (!sg_song.known || !rest || !patternOf(^float(uint64_t i) { return rest[i]; }, sg_song.heard, sg_song.beat - (double)sg_song.from, sg_song.period, sg_rate, hits)) return YES;
+    return fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f;
+}
+
+static BOOL clipFeltAtHalf(SGSingClip *clip) {
+    float hits[32];
+    int16_t *const (*parts)[2] = (int16_t *const (*)[2])clip->parts;
+    if (60 * kSGSingRate / clip->pulse.period <= kFeltFast) return NO;
+    if (!patternOf(^float(uint64_t i) {
+        return (parts[kSGSingMashDrums][0][i] + parts[kSGSingMashBass][0][i] + parts[kSGSingMashRest][0][i]) * (1.0f / kSGSingLoopScale);
+    }, clip->frames, clip->pulse.beat, clip->pulse.period, kSGSingRate, hits)) return YES;
     return fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f;
 }
 
@@ -1599,11 +1653,12 @@ static void planParts(SGSingBedPlan *plan, SGSingClip *clip) {
 }
 
 // Whether the song that plays has a low end in every bar that is separated ahead: its bass can only be left on where it does, as one that rests
-// there would leave the way over with none.
-static BOOL songHolds(float low) {
+// there would leave the way over with none. `lasts`, the bars from `mark` on that it has one in, up to its first rest.
+static BOOL songHolds(float low, double mark, int *lasts) {
     static SGSingLows lows;
     static float room[8][8192];
     const SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
+    *lasts = 0;
     if (!sg_apart || !sg_song.known || at.generation != sg_song.generation || sg_song.period < 1) return NO;
     const double bar = 4 * sg_song.period, first = sg_song.beat + ceil(((double)MAX(at.base, at.played) - sg_song.beat) / bar) * bar;
     const int bars = (int)MIN((double)kSGSingLowBars, floor(((double)at.ready - first) / bar));
@@ -1630,13 +1685,22 @@ static BOOL songHolds(float low) {
     int gap;
     const float worst = SGSingLowsWorst(&lows, 0, bars, &gap);
     const BOOL holds = SGSingLowsWhole(worst, gap) && lows.strong * SGSingEngineTrim(sg_engine) >= 0.5f * low;
-    SGLog(@"stems: this song's low end in the %d bars ahead is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without: %@", bars, 100 * worst, gap, holds ? @"its bass can stay" : @"its bass is not one to stay");
+    const int begins = MAX(0, (int)lround((mark - first) / bar));
+    BOOL rested = begins >= bars && !holds;
+    for (int k = begins; k < bars && !rested; k++) {
+        int rests;
+        rested = !SGSingLowsWhole(SGSingLowsWorst(&lows, begins, k + 1 - begins, &rests), rests);
+        if (!rested) *lasts = k + 1 - begins;
+    }
+    if (!rested) *lasts = kSGSingLowBars;   // for as far as it is known
+    if (lows.strong * SGSingEngineTrim(sg_engine) < 0.5f * low) *lasts = 0;
+    SGLog(@"stems: this song's low end in the %d bars ahead is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without, and there for %d bars or more from the mark on: %@", bars, 100 * worst, gap, *lasts, holds ? @"its bass can stay" : @"its bass is not one to stay");
     return holds;
 }
 
 // The way over that many bars long, made and kept until it begins. `phase`, the beat of the loop it goes on from where that is heard
 // already; -1 where it is not.
-static void makeBed(int bars, int phase, BOOL soon) {
+static void makeBed(int bars, int phase, double mark, BOOL soon) {
     if (sg_bedMaking || !sg_underLoop) return;
     SGSingLoop *from = sg_underLoop;
     SGSingClip *clip = clipOf(sg_underOf);
@@ -1657,14 +1721,18 @@ static void makeBed(int bars, int phase, BOOL soon) {
         SGSingLowsOf(clip, plan.first, plan.own, &lows);
         int gap;
         const float worst = SGSingLowsWorst(&lows, plan.bar, plan.bars, &gap);
-        const BOOL fills = SGSingLowsFill(&lows), holds = songHolds(plan.low);
+        int lasts;
+        const BOOL fills = SGSingLowsFill(&lows), holds = songHolds(plan.low, mark, &lasts);
         if (fills && !holds) {
-            // This song's own rests on the way: the next one's comes in as soon as the drums have, with no hole in it.
+            // This song's own rests on the way: the next one's comes in at its turn, or where this one's first rest is if that is sooner, with no
+            // hole in it; at the soonest as soon as the drums have.
             plan.does[kSGSingMashBass] = kSGSingSwaps;
-            // Of a song told at half its beats, two of them are as long.
-            const int soon = plan.period > 0.7 * plan.rate ? 2 : 4;
-            plan.fades[kSGSingMashDrums] = MIN(plan.fades[kSGSingMashDrums], soon);
-            plan.turns[kSGSingMashBass] = MIN(plan.turns[kSGSingMashBass], soon);
+            if (4 * lasts < plan.turns[kSGSingMashBass]) {
+                // Of a song told at half its beats, two of them are as long.
+                const int soon = MAX(plan.period > 0.7 * plan.rate ? 2 : 4, 4 * lasts);
+                plan.fades[kSGSingMashDrums] = MIN(plan.fades[kSGSingMashDrums], soon);
+                plan.turns[kSGSingMashBass] = soon;
+            }
         }
         const BOOL turns = SGSingBedHolds(&plan, &lows);
         SGLog(@"stems: the next song's low end is %.0f%% of its loudest in the bar that has the least, %d sixteenths on end without%s: %@", 100 * worst, gap, lows.filled ? ", and filled from its other bars" : "",
@@ -1759,7 +1827,8 @@ static void countTurns(double beat) {
     static const unsigned kBits[] = {kD, kB, kR};
     static const int kParts[] = {kSGSingMashDrums, kSGSingMashBass, kSGSingMashRest};
     for (int k = 0; k < 3; k++) {
-        if (beat < plan->turns[kParts[k]] + 0.5 * plan->fades[kParts[k]] - 0.05) continue;
+        // The drums are the next song's from the first cymbal of it on, as the eye has it; the melody in the middle of its way.
+        if (beat < plan->turns[kParts[k]] + (k ? 0.5 * plan->fades[kParts[k]] : 0.5) - 0.05) continue;
         const SGSingAction does = plan->on ? kSGSingSwaps : plan->does[kParts[k]];
         if (does == kSGSingSwaps) sg_turned |= kBits[k];
         else if (does == kSGSingLayers) sg_layered |= kBits[k];
@@ -1884,6 +1953,8 @@ static void under(SGSingEnginePlace at) {
     if (clip.refined && sg_now == SGSingStemAlone && !sg_underMaking) {
         clip.refined = NO;
         clip->pulse = clip->better;
+        clip.modeled = YES;
+        clip.half = clipFeltAtHalf(clip);
         if ([sg_underOf isEqualToString:uri]) sg_underOf = nil;   // made again on the better beat
     }
     // The more of this song was heard, the surer its key: what is in hand is made again where that is told otherwise by now.
@@ -2147,7 +2218,7 @@ static void keepTime(SGSingEnginePlace at) {
             if (sg_bed && abs(sg_bedBars - bars) <= (rush ? 2 : 1) && sg_bedBars <= room) bars = sg_bedBars;
             if (bars >= 3 && bars * barOf > (readyIn() + 0.8) * sg_rate) {
                 if (!sg_bed || sg_bedBars != bars || (mash ? !sg_bedPlan.on || sg_bedPlan.phase != phase : sg_bedPlan.on)) {
-                    makeBed(bars, phase, from - now < 4 * sg_rate);
+                    makeBed(bars, phase, from, from - now < 4 * sg_rate);
                 } else if (at.ready > at.played + (uint64_t)(kLeastUnder * sg_rate) && from - now < 3 * sg_rate) {
                     goOver(from, rush ? "asked for" : own ? "late" : "at its mark");
                     // Begun after its mark, it is shown as from there.
@@ -2245,9 +2316,13 @@ static void tick(void) {
     BOOL first = !sg_song.known && sg_song.heard >= kHeardIn * sg_rate;
     if (first && sg_song.looks == 0) {
         // Heard again a little later, where there was nothing to hear yet.
-        if (hearQuick(0)) hearByModel();
+        if (hearQuick(knownPeriod()) || hearQuick(0)) hearByModel();
         else if (++sg_song.misses < kMisses) sg_song.heard = 0, sg_song.from = sg_song.keptTo;
         else keepNoBeat();
+    } else if (sg_song.known && !sg_song.modeled && !sg_song.again && !knownPeriod() && sg_now == SGSingStemAlone && !sg_auto && sg_song.total >= kHeardMore * sg_rate) {
+        // Out of its first seconds a step of three can be taken for the beat: with whole bars to go by it is told again, where the model is still at it.
+        sg_song.again = YES;
+        hearQuick(0);
     } else if (sg_song.known && !sg_song.looks && sg_song.total >= kHeardAgain * sg_rate) {
         sg_song.looks++;
         // In a mix the loop goes by the tempo it was made for: another one is only taken up alone.
@@ -2555,6 +2630,7 @@ static void fetchNext(void) {
             [clip separateOn:sg_mixes done:^{
                 dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                     if (!clip.failed) [clip hear];
+                    if (clip.heard && !clip.modeled) clip.half = clipFeltAtHalf(clip);
                     over();
                 });
             }];

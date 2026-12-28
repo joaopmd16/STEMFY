@@ -48,8 +48,10 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart, double share) {
         // Whole bars of the quarter of the way it has, as what goes at the end of them goes on a bar.
         const int takes = share > 0 ? 4 * MAX(1, MIN(4, (int)lround(share * bars / 4))) : 0;
         if (apart) {
-            plan->turns[kSGSingMashBass] = 4 * (int)lround(bars * 0.25), plan->turns[kSGSingMashRest] = 4 * (int)lround(bars * 0.5);
-            plan->fades[kSGSingMashDrums] = plan->fades[kSGSingMashRest] = takes;
+            // The drums at once, within a bar; the bass a quarter of the way on; and the melody about the middle of it, half of what it takes before.
+            plan->turns[kSGSingMashBass] = 4 * MAX(1, (int)lround(bars * 0.25));
+            plan->turns[kSGSingMashRest] = MAX(plan->turns[kSGSingMashBass] + 4, 4 * (int)lround(bars * 0.5 - takes / 8.0));
+            plan->fades[kSGSingMashDrums] = MIN(takes, 4), plan->fades[kSGSingMashRest] = takes;
         } else {
             plan->fades[kSGSingMashRest] = MIN(16, 2 * takes);
         }

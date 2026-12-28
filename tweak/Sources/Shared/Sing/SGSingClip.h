@@ -20,6 +20,7 @@
 @property (nonatomic, copy) NSString *uri;
 @property (atomic) BOOL apart;             // drums and bass on their own
 @property (atomic) BOOL heard, failed, refined;
+@property (atomic) BOOL modeled, half;     // its pulse is the beat model's; and it is felt at half its beats
 @property (atomic) double loud;            // of the whole of it as it came, SGSingLoudness'
 @property (atomic) double progress;        // of the work on it, 0 to 1
 // Stereo at kSGSingRate, copied; at most 28 s are kept.

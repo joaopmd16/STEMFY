@@ -123,6 +123,15 @@ tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são
 
 ## A fazer
 
+- **Lista para a próxima leva, em cima da beta 30 (`216bf165`), tudo de uma vez, só quando o João mandar (28/12/2026):** dos dois vídeos dele, Stem Player no Balanced contra o nosso:
+  1. BPM errado por 4/3: SWAGMUSIC e King Kong lidas como 97, e o som mede 72,5. Na 1ª transição isso levou as duas a uns 88 BPM.
+  2. Baixo a 1/4 da mistura e melodia na metade, como no app deles (o nosso troca o baixo quase junto com a bateria, e a melodia chega a 3/4). A ordem fica: bateria, baixo, melodia, voz.
+  3. Mais tempo de cada música sozinha: 13 s da 3ª em diante, contra 54 a 68 s no deles.
+  4. Volume que sobe uns 6 dB quando a próxima fica sozinha, com pico em 1,00, e 1,5 s sem grave de King Kong para Top Off.
+  5. Visual: nomes sobrepostos quando as 4 partes fecham na mistura, quadrado preto na roda de tom, fundo mais escuro e com menos cores.
+  6. Atraso ao segurar uma bolinha para ouvir só ela. Já resolvido em `stable-look` (`c8b688e6`: `mashGains` e `kHold`), falta trazer.
+  7. O som ainda pipoca (João, 28/12/2026, 02:06). Causa não achada: medir no vídeo dele e com `stems clean`.
+  Falta o Muse medir o Short e o BPM no site.
 - **Conferir com ele o IPA de 27/12/2026, à noite (os dois vídeos das 16:14):** testado num Mac com os trechos públicos de Eu vs Me e US!, e de Passado e Vida Nova (`stems pair`, que não ficam no repositório), e a tela num simulador; nunca num iPhone. Em 8 rodadas dos dois pares: até 1,0 s sem grave (no IPA das 13h, de 1,8 a 3,7 s em Passado para Vida Nova) e pico de 0,80. Se o modelo de batida conta metade ou o dobro depois, a janela fica com os mesmos segundos (`held` em `windowNow`): sem isso a mistura durava até 35 s. A estratégia "textura" ainda cai uns 11 dB no fim com músicas inventadas (limite 9). No log: "low end is", "filled from its other bars" e "this song's low end in the". Depois que a próxima fica sozinha, o grave é o da própria música: a US! começa com compassos sem 808.
 - **Conferir com ele o IPA de 27/12/2026 (documento do Muse, tudo feito):** receita por stem, volume e voz em degradê, tipo valendo na hora, espectro em volta dos discos, uma bolinha virando quatro, pílula tocável, hora da tela bloqueada igual à da barra. O som só foi testado num Mac, com músicas inventadas, e a tela num simulador, nunca num iPhone. Se piorar, a versão boa é a de `bd88cd7d`. Detalhes em `docs/proximas-atualizacoes.md`. No log: "of the next song the drums" (a receita), "with its voice heard coming", "what this song keeps is there to".
 - **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): o Neural Engine, os cortes na troca, o chimbal
