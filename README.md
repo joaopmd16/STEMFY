@@ -19,12 +19,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/now-playing.webp" width="16%" alt="Player em tela cheia com a letra">
-  <img src="docs/screenshots/album.webp" width="16%" alt="Álbum">
-  <img src="docs/screenshots/playlist.webp" width="16%" alt="Playlist">
-  <img src="docs/screenshots/queue.webp" width="16%" alt="Fila">
-  <img src="docs/screenshots/live-activity.webp" width="16%" alt="Live Activity na tela bloqueada">
-  <img src="docs/screenshots/home.webp" width="16%" alt="Início">
+  <img src="docs/screenshots/stem-transition.webp" width="30%" alt="Modo stem passando de uma música para a outra: bateria, baixo, melodia e voz trocam uma de cada vez">
+  <img src="docs/screenshots/stem-discs.webp" width="30%" alt="As 4 partes se juntando em dois discos e voltando">
+  <img src="docs/screenshots/stem-options.webp" width="30%" alt="Opções do modo stem, com a roda de tons">
+</p>
+
+<p align="center"><sub>Transição (acelerada) · Discos e partes · Opções e tom</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/home.webp" width="18%" alt="Início">
+  <img src="docs/screenshots/album.webp" width="18%" alt="Álbum">
+  <img src="docs/screenshots/playlist.webp" width="18%" alt="Playlist">
+  <img src="docs/screenshots/queue.webp" width="18%" alt="Fila">
 </p>
 
 ## O que é
