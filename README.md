@@ -2,6 +2,8 @@
 
 <p align="center">O Spotify do iPhone em vidro, com um modo stem que mistura uma música na outra.</p>
 
+<p align="center"><b>Em beta:</b> já dá para usar no dia a dia, mas pode ter falhas. Achou uma? <a href="https://github.com/joaopmd16/STEMFY/issues/new">Conte aqui</a>.</p>
+
 <p align="center">
   <img src="https://img.shields.io/badge/iOS-26%2B-000000?style=for-the-badge&logo=ios&logoColor=white" alt="iOS 26 ou mais novo">
   <img src="https://img.shields.io/badge/Spotify-9.2.10-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.2.10">
