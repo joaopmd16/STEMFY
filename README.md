@@ -57,10 +57,11 @@ separa cada música em voz, bateria, baixo e melodia, no próprio iPhone, e pass
 
 ## Instalar, passo a passo
 
-Não precisa de Mac nem de jailbreak. Há dois jeitos:
+Não precisa ter Mac nem jailbreak. Escolha um dos dois jeitos:
 
-| | Jeito 1: com o `.deb` | Jeito 2: app completo |
+| | [Jeito 1: com o `.deb`](#jeito-1-com-o-deb) | [Jeito 2: gerar o IPA no GitHub](#jeito-2-gerar-o-ipa-no-github) |
 |---|---|---|
+| Como funciona | Você baixa o mod pronto, e o Sideloadly junta com o seu IPA do Spotify | Um Mac do GitHub monta o app completo para você, pela aba **Actions** |
 | Para quem | Quase todo mundo | Quem quer tudo |
 | Tempo | Uns 10 minutos | Uns 30 minutos |
 | Conta no GitHub | Não precisa | Precisa, gratuita |
@@ -109,12 +110,15 @@ Agora vá para [Primeira vez no iPhone](#primeira-vez-no-iphone).
 
 ---
 
-## Jeito 2: app completo, gerado pelo GitHub
+## Jeito 2: gerar o IPA no GitHub
+
+Quem monta o app é um Mac do próprio GitHub, de graça em repositório público. Você roda isso na **sua** cópia do projeto, porque o GitHub só deixa o dono usar o
+Actions de um repositório, e o seu IPA do Spotify não passa por aqui.
 
 ### 1. Faça a sua cópia do projeto
 
-1. Entre no GitHub e clique em **Fork**, no alto desta página.
-2. Na sua cópia, abra a aba **Actions** e confirme que quer ativar os workflows.
+1. Entre no GitHub e abra **[Criar a minha cópia](https://github.com/joaopmd16/STEMFY/fork)** (é o botão **Fork**, no alto desta página). Clique em **Create fork**.
+2. Na sua cópia, abra a aba **Actions** e clique em **I understand my workflows, go ahead and enable them**.
 
 ### 2. Deixe o IPA do Spotify com um link direto
 
@@ -130,8 +134,8 @@ https://drive.usercontent.google.com/download?id=CODIGO_DO_ARQUIVO&export=downlo
 
 ### 3. Gere o app
 
-1. Na aba **Actions**, escolha **Build IPA from your own Spotify IPA**.
-2. Clique em **Run workflow**, cole o link em **Direct link to a decrypted Spotify IPA** e confirme.
+1. Na aba **Actions** da sua cópia, escolha **Build IPA from your own Spotify IPA**, na lista da esquerda.
+2. Clique em **Run workflow**, à direita, cole o link em **Direct link to a decrypted Spotify IPA** e clique no botão verde **Run workflow**.
 3. Espere de 10 a 20 minutos, até aparecer o sinal verde. O link fica escondido no log.
 
 ### 4. Baixe
