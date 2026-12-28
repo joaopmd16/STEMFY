@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e5cf078e183014c6467143ec0d003f5c24675106, persist-credentials: false, path: src}
+        with: {ref: 023f90027aab139e7f2668acfb44cbe1b272d31d, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e5cf078e183014c6467143ec0d003f5c24675106, persist-credentials: false, path: src}
+        with: {ref: 023f90027aab139e7f2668acfb44cbe1b272d31d, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -56,10 +56,10 @@ jobs:
           (one clean) & (one loud) & one modes; wait
           (one holes) & ./stems holes both > both.txt 2>&1; wait; sed "s/^/STEMS both: /" both.txt
           (one hands) & (one slow) & one begins; wait
-          (one starve) &
-          D=$PWD/../../../../../..; git clone -q --filter=blob:none https://github.com/joaopmd16/vitrine-off $D/old && git -C $D/old checkout -q d39c656b51 2>/dev/null || git -C $D/old checkout -q estavel-28-12
-          cp $D/src/harness/sing/stems/main.m $D/old/harness/sing/stems/main.m; $D/old/harness/sing/stems/build.sh "$D/model" && (cd $D/old/harness/sing/build/stems && ./stems starve 2>&1 | grep -v "phase\|lead" | sed "s/^/STEMS starve-old: /"); wait; cat starve.txt
           cat main.txt groove.txt texture.txt clean.txt loud.txt modes.txt holes.txt hands.txt slow.txt begins.txt
+          one starve; cat starve.txt
+          D=$PWD/../../../../..
+          (git clone -q https://github.com/joaopmd16/vitrine-off $D/old && git -C $D/old checkout -q estavel-28-12 && cp $D/src/harness/sing/stems/main.m $D/old/harness/sing/stems/main.m && $D/old/harness/sing/stems/build.sh "$D/model" && cd $D/old/harness/sing/build/stems && ./stems starve 2>&1 | grep -v "phase\|lead" | sed "s/^/STEMS starve-old: /") || true
   prep:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v5
         with: {persist-credentials: false, path: tools}
       - uses: actions/checkout@v5
-        with: {ref: e5cf078e183014c6467143ec0d003f5c24675106, persist-credentials: false, path: src}
+        with: {ref: 023f90027aab139e7f2668acfb44cbe1b272d31d, persist-credentials: false, path: src}
       - uses: actions/cache/restore@v4
         with: {path: pairs, key: pairs-2, enableCrossOsArchive: true, fail-on-cache-miss: true}
       - uses: actions/cache@v4
@@ -100,7 +100,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with: {ref: e5cf078e183014c6467143ec0d003f5c24675106, persist-credentials: false, path: src}
+        with: {ref: 023f90027aab139e7f2668acfb44cbe1b272d31d, persist-credentials: false, path: src}
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/stem-deck/build.sh 2>&1 | grep -v "^ *[0-9]* |" | head -80
