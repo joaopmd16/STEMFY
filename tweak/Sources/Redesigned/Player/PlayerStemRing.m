@@ -11,6 +11,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "PlayerMix.h"
+#import "Shared/Sing/SGSingMix.h"
 #import "SGRSpectrum.h"
 
 // The halo: nothing over the disc, whose edge is at two thirds of it, and from there out a light that is soon gone.
@@ -130,7 +131,7 @@ static const double kPastRate = 100, kFieldRate = 30;    // the moments kept in 
 static const float kCrosses = 1.25f;                     // of the screen's width, how far the light gets in a second
 static const float kRests = 0.13f;                       // how much of it there is with nothing heard
 
-typedef struct { float weight[2]; uint8_t part[2], late; } Point;
+typedef struct { float weight[2]; uint8_t part[2], late; } Spot;
 typedef struct { float r, g, b; } Light;
 
 @implementation SGRStemField {
@@ -143,7 +144,7 @@ typedef struct { float r, g, b; } Light;
     float _past[kSGSingMixParts][kPast], _fast[kSGSingMixParts], _usual[kSGSingMixParts], _comes[kSGSingMixParts], _over[kSGSingMixParts], _dark;
     int _now;                             // the latest moment in _past
     double _left, _since, _runs;
-    Point *_points;
+    Spot *_points;
     int _tall;
     CGSize _mapOf;
     CGPoint _mapFrom;
@@ -221,7 +222,7 @@ static float smooth(float x) {
     if (_points && tall == _tall && CGSizeEqualToSize(size, _mapOf) && CGPointEqualToPoint(_center, _mapFrom) && fabs(_out - _mapOut) < 1.5) return YES;
     if (!_points || tall != _tall) {
         free(_points);
-        _points = malloc((size_t)(kWide * tall) * sizeof(Point));
+        _points = malloc((size_t)(kWide * tall) * sizeof(Spot));
         if (_picture) CGContextRelease(_picture);
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
         _picture = CGBitmapContextCreate(NULL, kWide, (size_t)tall, 8, 0, space, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
@@ -242,8 +243,8 @@ static float smooth(float x) {
             const float along[kSGSingMixParts] = {-dy, dy, -dx, dx};
             // Fainter the farther it got, and from nothing at the middle.
             const float shines = (1 - 0.5f * smooth(past / (1.5f * wide))) * smooth(1 + past / (0.2f * wide));
-            Point *point = &_points[y * kWide + x];
-            *point = (Point){{0, 0}, {0, 0}, (uint8_t)fmaxf(0, fminf(past / step, kPast - 2))};
+            Spot *point = &_points[y * kWide + x];
+            *point = (Spot){{0, 0}, {0, 0}, (uint8_t)fmaxf(0, fminf(past / step, kPast - 2))};
             for (int p = 0; p < kSGSingMixParts; p++) {
                 const float weight = far > 1 ? shines * smooth((along[p] / far - 0.6f) / 0.34f) : 0;
                 if (weight > point->weight[0]) {
@@ -277,7 +278,7 @@ static float smooth(float x) {
     for (int y = 0; y < _tall; y++) {
         uint8_t *to = rows + (size_t)y * row;
         for (int x = 0; x < kWide; x++, to += 4) {
-            const Point *point = &_points[y * kWide + x];
+            const Spot *point = &_points[y * kWide + x];
             float r = dark.r, g = dark.g, b = dark.b;
             const int at = (_now - point->late + kPast) % kPast;
             for (int k = 0; k < 2 && point->weight[k] > 0.004f; k++) {

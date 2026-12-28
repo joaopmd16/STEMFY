@@ -459,6 +459,8 @@ static int16_t packed(float value) {
 
 #pragma mark - the song
 
+static float evenTrim(void);
+
 static void begin(unsigned generation, uint64_t from) {
     memset(&sg_song, 0, sizeof sg_song);
     sg_song.generation = generation;
