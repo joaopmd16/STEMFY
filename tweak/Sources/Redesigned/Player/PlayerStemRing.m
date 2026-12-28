@@ -6,7 +6,7 @@
 //     The field    dark, in the cover's color, and each part lights its own side of it: what it plays runs outward from it to the screen's
 //                  edge, so a kick is a wave that goes down and a held note a light that stays. In the colors of the song the part is of
 //
-// The edge is pictures the render server lays together, which are only moved; the field a small picture drawn thirty times a second. Their
+// The edge is pictures the render server lays together, which are only moved; the field a small picture drawn as often as the screen is. Their
 // owner tells them each frame, and only while the song plays. Threading: main thread only.
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -37,7 +37,7 @@ static UIImage *haloImage(void) {
 
 @implementation SGRStemRing {
     UIImageView *_halo, *_edges[2];
-    float _loud;
+    float _aims, _loud;
     double _drifts;
 }
 
@@ -93,8 +93,9 @@ static UIImage *haloImage(void) {
 }
 
 - (float)showLoud:(float)loud seconds:(double)seconds {
-    // Up with the sound, and down at leisure.
-    _loud += (loud - _loud) * (1 - expf(-(float)seconds / (loud > _loud ? 0.03f : 0.3f)));
+    // Up with the sound, and down at leisure; in two steps, as the sound is told of some forty times a second and the screen drawn three times as often.
+    _aims += (loud - _aims) * (1 - expf(-(float)seconds / (loud > _aims ? 0.016f : 0.28f)));
+    _loud += (_aims - _loud) * (1 - expf(-(float)seconds / 0.022f));
     _drifts += fmin(seconds, 0.1);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -127,7 +128,7 @@ float SGRStemBands(float bands[]) {
 // It is worked out small and laid out large by the render server, which makes it soft. For each of its points it is known ahead which
 // parts' light falls there, how much of it, and how long that takes from the part to there.
 enum { kWide = 80, kMostTall = 220, kPast = 128 };
-static const double kPastRate = 100, kFieldRate = 30;    // the moments kept in a second, and the pictures drawn
+static const double kPastRate = 100;                     // the moments kept in a second; a picture is drawn from between two of them
 static const float kCrosses = 1.25f;                     // of the screen's width, how far the light gets in a second
 static const float kRests = 0.13f;                       // how much of it there is with nothing heard
 
@@ -160,6 +161,7 @@ typedef struct { float r, g, b; } Light;
     self.backgroundColor = [UIColor colorWithWhite:0.04 alpha:1];
     self.layer.contentsGravity = kCAGravityResize;
     self.layer.magnificationFilter = kCAFilterLinear;
+    _rate = 60;
     _stale = YES;
     return self;
 }
@@ -273,6 +275,16 @@ static float smooth(float x) {
     }
     Light dark = lit(own.firstObject ?: none, 0.5, 0.2);
     if (other.count && _dark > 0.004f) dark = between(dark, lit(other.firstObject, 0.5, 0.2), _dark);
+    // By how late the light is there: between two of the moments kept, or it would go outward in steps.
+    float then[kSGSingMixParts][kPast];
+    const float part = (float)_left;
+    for (int p = 0; p < kSGSingMixParts; p++) {
+        for (int k = 0; k < kPast - 1; k++) {
+            const float late = _past[p][(_now - k + kPast) % kPast], later = _past[p][(_now - k - 1 + kPast) % kPast];
+            then[p][k] = later + (late - later) * part;
+        }
+        then[p][kPast - 1] = then[p][kPast - 2];
+    }
     uint8_t *rows = CGBitmapContextGetData(_picture);
     const size_t row = CGBitmapContextGetBytesPerRow(_picture);
     for (int y = 0; y < _tall; y++) {
@@ -280,10 +292,9 @@ static float smooth(float x) {
         for (int x = 0; x < kWide; x++, to += 4) {
             const Spot *point = &_points[y * kWide + x];
             float r = dark.r, g = dark.g, b = dark.b;
-            const int at = (_now - point->late + kPast) % kPast;
             for (int k = 0; k < 2 && point->weight[k] > 0.004f; k++) {
                 const int p = point->part[k];
-                const float is = point->weight[k] * fminf(1, kRests + (1 - kRests) * _past[p][at]);
+                const float is = point->weight[k] * fminf(1, kRests + (1 - kRests) * then[p][point->late]);
                 r += (lights[p].r - dark.r) * is, g += (lights[p].g - dark.g) * is, b += (lights[p].b - dark.b) * is;
             }
             // Half a step this way or that by turns, for the dark not to show its steps.
@@ -325,7 +336,7 @@ static float smooth(float x) {
     }
     for (int p = 0; p < kSGSingMixParts && !moves; p++) for (int k = 0; k < kPast && !moves; k += 4) moves = _past[p][k] > 0.004f;
     _since += took;
-    if (_since < 0.8 / kFieldRate || (!moves && !_stale)) return;
+    if (_since < 0.8 / _rate || (!moves && !_stale)) return;
     _since = 0;
     [self draw];
 }

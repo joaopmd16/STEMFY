@@ -9,6 +9,8 @@ static const int kBars[] = {16, 8, 32};
 static const int kMostBars[] = {24, 8, 32};
 static const double kMost[] = {49.5, 18, 49.5};
 static const double kMostAlone[] = {68, 33, 68};     // and the song is by itself: sixteen bars even of a slow one, eight in a short stretch
+// Two songs that go well together go over in half the bars, but no sooner than this: under it the four parts change one upon the other.
+static const double kLeastShared[] = {24, 0, 24};
 static const double kUsual = 120;        // beats a minute, where not known
 
 int SGSingHoursApart(int one, int other) {
@@ -39,6 +41,7 @@ SGSingWindow SGSingWindowOf(int length, SGSingPair pair, double least) {
     int shared = (int)lround(fmin(base * window.times, kMostBars[length]) * felt / 4) * 4;
     if (shared > most) shared = most;
     if (shared < 4) shared = 4;
+    while (shared * bar < kLeastShared[length] - 0.01 && shared + 4 <= most) shared += 4;
     while (shared * bar < least) shared += 2;
     window.shared = shared;
     window.alone = base * felt;

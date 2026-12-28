@@ -54,6 +54,7 @@ const char *const SGLanguage_ru[] = {
     "Preparing the stems, which takes a minute or two after each install", "Подготовка стемов, это занимает минуту-две после каждой установки",
     "Drums and bass are still being prepared", "Барабаны и бас ещё готовятся",
     "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f с вперёд · следующий трек %.0f%% · %.0f мс на окно",
+    "Gaps %u · late %u · busiest %.0f%%", "Пропуски %u · опоздания %u · пик %.0f%%",
     "The stem mode's stretcher and transitions", "Растяжение и переходы режима стемов",
     "Passable · MIT License", "Passable · Лицензия MIT",
     "The stem mode's beat model", "Модель ритма режима стемов",

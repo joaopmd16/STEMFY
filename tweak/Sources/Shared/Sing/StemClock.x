@@ -48,10 +48,13 @@ void SGStemClockLook(BOOL plays) {
     os_unfair_lock_lock(&sg_lock);
     __typeof__(sg_told) told = sg_told;
     os_unfair_lock_unlock(&sg_lock);
-    // The stretch is another, or the clock there runs off this one: at the tempo two songs share it does, slowly.
-    const BOOL off = on != told.on || (on && (fabs(told.to - bar.to) > 0.5 || fabs(told.at + (plays ? now - told.when : 0) - bar.at) > 1.2));
-    if (!off || (on && now - sent < 1)) return;
+    // The stretch is another, or the clock there runs off this one: at the tempo two songs share it does, slowly, and where the bar waits for
+    // the next song. The system draws the song anew each time, its title with it, which is the button that opens the app: every second, a tap on
+    // it can be lost (João, 2026-12-28). So the clock alone is put right seldom, and never for less than is seen.
+    const BOOL other = on != told.on || (on && fabs(told.to - bar.to) > 0.5), off = on && fabs(told.at + (plays ? now - told.when : 0) - bar.at) > 2.5;
+    if ((!other && !off) || (on && now - sent < (other ? 1 : 10))) return;
     sent = now;
+    SGLog(@"stems: the lock screen is told %@", other ? @"another stretch" : @"the time again");
     SGNowPlayingResend();
 }
 

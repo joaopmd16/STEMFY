@@ -63,6 +63,7 @@ static const CGFloat SGRStemReach = 1.6;
 float SGRStemBands(float bands[]);      // SGRSpectrumBands of them; answers the most of them, -1 where no sound comes to be read
 // Behind the discs: dark, and each part's light runs outward over it as that part sounds, in the colors of the song it is of.
 @interface SGRStemField : UIView
+@property (nonatomic) float rate;   // the pictures drawn in a second, at the most
 // `share`, how much of what is heard is this song's; `parts`, those that are the next one's by now, a bit each.
 - (void)showColors:(NSArray<UIColor *> *)colors next:(NSArray<UIColor *> *)next share:(double)share parts:(unsigned)parts;
 - (void)lightFrom:(CGPoint)center out:(CGFloat)out;            // `out`, how far from there it begins

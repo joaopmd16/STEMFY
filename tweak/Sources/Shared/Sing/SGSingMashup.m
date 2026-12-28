@@ -373,6 +373,7 @@ static void keepFactsOf(NSString *uri, double bpm, int key, Says by) {
 // A song is counted as it is felt: a trap at 145 beats a minute, whose snare falls on the third of four, at 72.
 static const double kFeltFast = 130;
 static BOOL feltAtHalf(void);
+static BOOL snareOnThree(const float hits[32]);
 
 static void keepFacts(void) {
     const double bpm = 60 * sg_rate / sg_song.period;
@@ -687,8 +688,8 @@ static void tellHold(SGSingEngine *engine) {
 static void fadeAll(double seconds);
 // Every song is heard about as loud as every other, and as two of them together: most are mastered to the very top of full scale, where one
 // alone was twice as loud as the way over to it, and the limiter after all this (SGSingGlide.m) worked without a rest, which is heard as a
-// crackle. As SGSingLoudness has it, what comes to some 13.5 LUFS under full scale; a quiet song is turned up by 3 dB at the most.
-static const double kEven = 0.19;
+// crackle. As SGSingLoudness has it, what comes to some 13 LUFS under full scale; a quiet song is turned up by 3 dB at the most.
+static const double kEven = 0.20;
 
 static float evenTrim(void) {
     static NSString *of;
@@ -1413,9 +1414,12 @@ static BOOL patternOf(float (^at)(uint64_t), uint64_t frames, double beat, doubl
 static BOOL feltAtHalf(void) {
     float hits[32];
     const float *rest = sg_rest;
-    if (!sg_song.known || !rest || !patternOf(^float(uint64_t i) { return rest[i]; }, sg_song.heard, sg_song.beat - (double)sg_song.from, sg_song.period, sg_rate, hits)) return YES;
-    return fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f;
+    if (!sg_song.known || !rest || !patternOf(^float(uint64_t i) { return rest[i]; }, sg_song.heard, sg_song.beat - (double)sg_song.from, sg_song.period, sg_rate, hits)) return NO;
+    return snareOnThree(hits);
 }
+
+// Only a snare that is there on the third beat says that a song is felt at half its beats: a fast one is not taken for slow for want of one.
+static BOOL snareOnThree(const float hits[32]) { return hits[16 + 8] > 0.05f && fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f; }
 
 static BOOL clipFeltAtHalf(SGSingClip *clip) {
     float hits[32];
@@ -1423,8 +1427,8 @@ static BOOL clipFeltAtHalf(SGSingClip *clip) {
     if (60 * kSGSingRate / clip->pulse.period <= kFeltFast) return NO;
     if (!patternOf(^float(uint64_t i) {
         return (parts[kSGSingMashDrums][0][i] + parts[kSGSingMashBass][0][i] + parts[kSGSingMashRest][0][i]) * (1.0f / kSGSingLoopScale);
-    }, clip->frames, clip->pulse.beat, clip->pulse.period, kSGSingRate, hits)) return YES;
-    return fminf(hits[16 + 4], hits[16 + 12]) <= hits[16 + 8] + 0.1f;
+    }, clip->frames, clip->pulse.beat, clip->pulse.period, kSGSingRate, hits)) return NO;
+    return snareOnThree(hits);
 }
 
 // The beats the clip's bar is turned by, 0 to 3, for its kick and snare to fall where this song's own do: the voice was sung to those.
