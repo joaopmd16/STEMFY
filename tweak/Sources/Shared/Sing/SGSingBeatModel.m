@@ -15,6 +15,8 @@ static BOOL sg_missing;
 static MLModel *model(void) {
     if (sg_model || sg_missing) return sg_model;
     NSURL *url = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"VitrineBeat.mlmodelc" isDirectory:YES];
+    // Injected as a .deb, it comes in a bundle of its own (.github/workflows/build-deb.yml).
+    if (![url checkResourceIsReachableAndReturnError:NULL]) url = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Stemfy.bundle/VitrineBeat.mlmodelc" isDirectory:YES];
     NSError *error;
     if ([url checkResourceIsReachableAndReturnError:&error]) {
         MLModelConfiguration *configuration = [MLModelConfiguration new];
