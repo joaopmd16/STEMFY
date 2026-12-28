@@ -12,10 +12,11 @@
 // a semitone apart, for a click to be heard, and the next song's key on its way back to its own; `groove` and `texture`, a way over in which
 // this song keeps its melody, or its bass, to the end; `loud`, a next song four times as loud as this one; `modes`, another length chosen, and
 // the song told to stay, as it plays.
+// `starve`, songs over full scale, skipped on by hand to ones that Spotify has hardly anything of yet: no click in that either.
 // `holes`, a next song whose bass is there in only some of its bars, for the low end to be there all the way over to it: this song's stays until
 // the next one's is struck for good, or to the end; and with `both`, this song's rests as well, and is not one to stay. `pair <folder>`, the same with two real songs, told apart in advance: for each, <k>.mix, .v,
 // .d and .b, floats at 44.1 kHz, mono, some minutes of it (nothing of theirs is in the repository), `long` after it for the balanced length, and `full` for all parts to take over.
-//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|hands|clean|groove|texture|loud|modes] [file.wav]
+//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held|begins|hands|clean|groove|texture|loud|modes|starve] [file.wav]
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
 #import <pthread.h>
@@ -150,7 +151,7 @@ static long placeOf(const float *window, int *song) {
     }
     return -1;
 }
-static bool sg_slow, sg_noClip, sg_loads, sg_holds, sg_clean, sg_begins, sg_hands, sg_keeps, sg_loud, sg_modes;
+static bool sg_slow, sg_noClip, sg_loads, sg_holds, sg_clean, sg_begins, sg_hands, sg_keeps, sg_loud, sg_modes, sg_starve;
 @interface Shares : SGSingSeparator
 @end
 @implementation Shares {
@@ -220,7 +221,7 @@ static void *play(void *context) {
         if (next >= 0) {
             atomic_store(&sg_track, next);
             atomic_store(&sg_place, 0);
-            sg_decoded = kRate * 1.6, sg_due = 0, sg_refills = false;
+            sg_decoded = kRate * (sg_starve ? 0.3 : 1.6), sg_due = 0, sg_refills = false;
         }
         long seek = atomic_exchange(&sg_seek, -1);
         if (seek >= 0) {
@@ -788,9 +789,11 @@ int main(int argc, char **argv) {
             if (!strcmp(argv[i], "pair") && i + 1 < argc) sg_pair = true, folder = argv[i + 1];
             if (!strcmp(argv[i], "long")) sg_cross = 0;
             sg_full |= !strcmp(argv[i], "full");
+            sg_starve |= !strcmp(argv[i], "starve");
         }
         if (sg_holes || sg_pair) sg_key = 0, sg_recipe = sg_full ? 1 : 0;
-        const bool worse = sg_holes || sg_pair || sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins || sg_hands || sg_keeps || sg_loud || sg_modes;
+        sg_clean |= sg_starve;
+        const bool worse = sg_starve || sg_holes || sg_pair || sg_slow || sg_noClip || sg_loads || sg_holds || sg_begins || sg_hands || sg_keeps || sg_loud || sg_modes;
         int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
         if (sg_clean) sg_key = 0;
@@ -802,6 +805,7 @@ int main(int argc, char **argv) {
             sg_sound[s] = readAll(folder, s, "mix");
             for (int p = 0; p < 3; p++) sg_parts[s][p] = readAll(folder, s, kNames[p]);
         }
+        if (sg_starve) for (int s = 0; s < 3; s++) for (long i = 0; i < 200L * kRate; i++) sg_sound[s][i] *= 1.3f;
         if (sg_loud) for (long i = 0; i < 200L * kRate; i++) sg_sound[0][i] *= 0.4f, sg_sound[1][i] *= 1.6f;
         sg_out = calloc((size_t)(kSeconds + 1) * kRate, sizeof(float));
         sg_engine = SGSingEngineCreate();
@@ -817,7 +821,11 @@ int main(int argc, char **argv) {
         sg_began = now();
         clocks();
         watch();
-        if (worse) SGSingMashupClips(@[@"song 1"]);
+        if (worse && !sg_starve) SGSingMashupClips(@[@"song 1"]);
+        if (sg_starve) {
+            // Skipped on by hand, each time to a song of which Spotify has a third of a second, and the rest a second later.
+            for (int k = 0; k < 8; k++) after(6 + 7 * k, ^{ skipTo((k + 1) % 3, SGSingLeaveNow); });
+        }
         if (sg_begins) {
             // A song tapped on: it goes on from some bars before its best part, and its stretch begins there.
             after(12, ^{ skipTo(1, SGSingLeaveNow); });
@@ -862,6 +870,11 @@ int main(int argc, char **argv) {
         after(sg_loud || sg_keeps || sg_modes || sg_holes || sg_pair ? 80 : 155, ^{ SGSingMashupClips(@[]); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         if (argc > 1 && strstr(argv[argc - 1], ".wav")) writeSound(argv[argc - 1]);
+        if (sg_starve) {
+            const int found = clicks(1, 70);
+            printf(found ? "FAILED: %d clicks where the sound is late or over full scale\n" : "all right (%d clicks)\n", found);
+            return found != 0;
+        }
         // Silence: nothing at all for longer than a beat of the slowest and a little.
         long quiet = 0, longest = 0, where = 0;
         for (long i = 4 * kRate; i < (kSeconds - 1L) * kRate; i++) {

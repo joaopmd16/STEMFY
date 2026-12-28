@@ -53,6 +53,7 @@ const char *const SGLanguage_it[] = {
     "Preparing the stems, which takes a minute or two after each install", "Preparazione degli stem, un minuto o due dopo ogni installazione",
     "Drums and bass are still being prepared", "Batteria e basso sono ancora in preparazione",
     "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f s in anticipo · brano successivo %.0f%% · %.0f ms per finestra",
+    "Gaps %u · late %u · busiest %.0f%%", "Vuoti %u · in ritardo %u · picco %.0f%%",
     "The stem mode's stretcher and transitions", "L'allungamento e le transizioni della modalità stem",
     "Passable · MIT License", "Passable · Licenza MIT",
     "The stem mode's beat model", "Modello del ritmo della modalità stem",

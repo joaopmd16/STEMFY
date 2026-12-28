@@ -1,6 +1,7 @@
 #import "SGSingClip.h"
 #import "Core/SGLog.h"
 #import "SGSingBeatModel.h"
+#import "SGSingLowSide.h"
 #import "SGSingSeparator.h"
 
 static const uint64_t kMost = 28 * kSGSingRate, kLeast = 8 * kSGSingRate;
@@ -87,7 +88,32 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
     return YES;
 }
 
+// An 808 that the model took for a drum is given to the bass (SGSingLowSide.h), before anything of the clip is listened to.
+- (void)sortLows {
+    float *mono[2] = {malloc((size_t)frames * sizeof(float)), malloc((size_t)frames * sizeof(float))};
+    static const int kOf[2] = {kSGSingMashDrums, kSGSingMashBass};
+    for (int k = 0; k < 2 && mono[0] && mono[1]; k++) {
+        for (uint64_t i = 0; i < frames; i++) mono[k][i] = (parts[kOf[k]][0][i] + parts[kOf[k]][1][i]) * (0.5f / kSGSingLoopScale);
+    }
+    const float share = mono[0] && mono[1] ? SGSingLowShare(mono[0], mono[1], frames, kSGSingRate) : 0;
+    free(mono[0]), free(mono[1]);
+    if (share <= 0) return;
+    for (int c = 0; c < 2; c++) {
+        SGSingPass pass = {0};
+        SGSingPassSet(&pass, kSGSingLowSide, kSGSingRate);
+        int16_t *drums = parts[kSGSingMashDrums][c], *bass = parts[kSGSingMashBass][c];
+        for (uint64_t i = 0; i < frames; i++) {
+            const int whole = drums[i] + bass[i];
+            const float low = share * SGSingPassLow(&pass, drums[i]);
+            bass[i] = (int16_t)fmaxf(-32767, fminf(bass[i] + low, 32767));
+            drums[i] = (int16_t)MAX(-32767, MIN(whole - bass[i], 32767));
+        }
+    }
+    SGLog(@"stems: %.0f%% of the low end of the next song's drums is its bass's", 100 * share);
+}
+
 - (void)hear {
+    if (self.apart) [self sortLows];
     float *rest = malloc((size_t)frames * sizeof(float));
     if (rest) {
         for (uint64_t i = 0; i < frames; i++) rest[i] = (_song[0][i] + _song[1][i]) / 2;

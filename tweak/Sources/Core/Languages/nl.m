@@ -53,6 +53,7 @@ const char *const SGLanguage_nl[] = {
     "Preparing the stems, which takes a minute or two after each install", "De stems worden voorbereid, wat na elke installatie een minuut of twee duurt",
     "Drums and bass are still being prepared", "Drums en bas worden nog voorbereid",
     "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f s vooruit · volgend nummer %.0f%% · %.0f ms per venster",
+    "Gaps %u · late %u · busiest %.0f%%", "Gaten %u · te laat %u · piek %.0f%%",
     "The stem mode's stretcher and transitions", "De tijdrekker en overgangen van de stem-modus",
     "Passable · MIT License", "Passable · MIT-licentie",
     "The stem mode's beat model", "Beatmodel van de stemmodus",

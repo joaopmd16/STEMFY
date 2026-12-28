@@ -3,6 +3,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "SGSingEngine.h"
+#import "SGSingLowSide.h"
 #import "SGSingPass.h"
 #import "SGSingMemory.h"
 #import "SGSingSeparator.h"
@@ -93,6 +94,9 @@ struct SGSingEngine {
     atomic_bool tellsParts;       // SGSingEngineTellsParts
     atomic_bool landed;           // SGSingEngineLanded, with the frames of the new sound handed over by then
     atomic_uint landedFrames;
+    atomic_uint empties;          // the times what plays was not there yet: a gap that is heard
+    float lowShare;               // the worker's: how much of the low end of the drums is the bass's (SGSingLowSide.h), and of which generation
+    unsigned lowOf;
     _Atomic uint64_t aheadStops;  // renders whose reading ahead stopped where Spotify's mixer had no sound yet
     // What Spotify's clock had counted past what plays, at each render that changed it (written less played,
     // plus dropped: a flush leaves it as it was), with when; `historyCount` counts the entries made.
@@ -185,6 +189,9 @@ struct SGSingEngine {
     uint64_t soundFrom;           // where the mixer's sound last began: after a part it marked silent, or the rings' start
     float last[2];                // the last frame played, which the silence comes down from over `hush` frames more
     unsigned hush;
+    float leap[2];                // what the sound would have jumped by from one frame to the next, on its way out over `leaps` frames more
+    unsigned leaps;
+    bool jumped, empty;           // it goes on from another place than it was at; and Spotify has no sound for what plays now
     uint64_t dryFor;              // frames rendered since the mixer ran dry, 0 while it has sound
     float pace;                   // what is played is to be stretched to this many times its tempo, as told to `paceBits`
     double owed;                  // of a frame, of the time the stretch added, not in `stalled` yet
@@ -382,12 +389,52 @@ static void hush(SGSingEngine *engine, UInt32 frames, float *left, float *right)
         return;
     }
     engine->baseAmount = 0;
+    engine->jumped = engine->empty = false;
+    engine->leaps = 0;
     for (UInt32 i = 0; i < frames; i++) {
         float gain = engine->hush ? (float)--engine->hush / kHushFrames : 0;
         left[i] = engine->last[0] * gain;
         right[i] = engine->last[1] * gain;
     }
     engine->swell = 0;
+}
+
+// Where Spotify has nothing yet for what plays, it hands over zeros, from the middle of a wave on, and its sound begins again in the middle of
+// another; and a skip goes from one place to another. Each would be a click: the jump is taken out, and let go of over a few milliseconds.
+// `from`, the first frame that was pulled for this render, which is the only one that can be missing.
+static void smoothSteps(SGSingEngine *engine, uint64_t played, uint64_t from, UInt32 frames, float *left, float *right) {
+    bool looks = engine->empty || played + frames > from;
+    if (!looks && !engine->jumped && !engine->leaps) return;
+    // After a silence the last frame is where that came down to.
+    if (engine->hush < kHushFrames) engine->last[0] *= (float)engine->hush / kHushFrames, engine->last[1] *= (float)engine->hush / kHushFrames;
+    for (UInt32 i = 0; i < frames; i++) {
+        const uint64_t at = played + i;
+        bool jumps = engine->jumped;
+        engine->jumped = false;
+        if (engine->empty || at >= from) {
+            const bool silent = silentAt(engine, at);
+            if (engine->empty && !silent) {
+                engine->empty = false, jumps = true;
+            } else if (!engine->empty && silent) {
+                UInt32 run = 0;
+                while (run < kDryFrames && i + run < frames && silentAt(engine, at + run)) run++;
+                // The song's own silence is come to quietly.
+                if (run == kDryFrames && fmaxf(fabsf(engine->last[0]), fabsf(engine->last[1])) > 0.003f) {
+                    engine->empty = jumps = true;
+                    atomic_fetch_add_explicit(&engine->empties, 1, memory_order_relaxed);
+                }
+            }
+        }
+        if (jumps) {
+            engine->leap[0] = engine->last[0] - left[i], engine->leap[1] = engine->last[1] - right[i];
+            engine->leaps = kHushFrames;
+        }
+        if (engine->leaps) {
+            const float gain = (float)engine->leaps-- / kHushFrames;
+            left[i] += engine->leap[0] * gain, right[i] += engine->leap[1] * gain;
+        }
+        engine->last[0] = left[i], engine->last[1] = right[i];
+    }
 }
 
 // A render while what plays waits. With a seek or a skip on its way (`cap` 0) Spotify's sound is taken at the pace it
@@ -861,6 +908,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         }
         engine->comesAt = engine->keyWaits = 0;
         engine->ranOut = 0;
+        engine->jumped = true;
         startOver(engine, 0);
         engine->waiting = true;   // for as long as there is something to wait for, below
         engine->waited = 0;
@@ -987,6 +1035,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     // (off, held, given up, no model), what plays: the lead held plays on as it is, nothing skipped, until a flush
     // (Spotify seeks, skips, stops, or Sing.x seeks it back to what is heard at a pause), and none is built. Either way
     // never more than the cap, which it drains down to at half speed, every frame still played.
+    const uint64_t pulled = written;
     int64_t want = MIN(working ? target : (int64_t)held, cap) - (int64_t)held;
     // Up to twice what plays, and as fast as it goes for the long lead of the stem mode.
     // That one is held back near a song's end, where the next one is not to be read yet: hardly anything is pulled until it is short.
@@ -1084,6 +1133,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     float *in[SGStageParts][2];
     for (int p = 0; p < SGStageParts; p++) in[p][0] = SGSingStageInput(engine->stage, p, 0), in[p][1] = SGSingStageInput(engine->stage, p, 1);
     uint64_t dry = 0;
+    // The stem mode has a limiter after all this, and the song is turned down before that: cut off here, what goes over full scale would be a crackle.
+    const float most = atomic_load_explicit(&engine->glides, memory_order_relaxed) ? 4 : 1;
     for (UInt32 i = 0; i < frames; i++) {
         uint64_t position = played + i, index = position % kRing;
         float x = engine->left[index], y = engine->right[index];
@@ -1127,8 +1178,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
                     restRight += (gain[k] - gain[kOther]) * engine->stemRings[1 + k][1][index];
                 }
             }
-            left[i] = fmaxf(-1, fminf(x + a * (engine->vocalsGain * v - v + (engine->otherGain * restLeft - songLeft)), 1));
-            right[i] = fmaxf(-1, fminf(y + a * (engine->vocalsGain * w - w + (engine->otherGain * restRight - songRight)), 1));
+            left[i] = fmaxf(-most, fminf(x + a * (engine->vocalsGain * v - v + (engine->otherGain * restLeft - songLeft)), most));
+            right[i] = fmaxf(-most, fminf(y + a * (engine->vocalsGain * w - w + (engine->otherGain * restRight - songRight)), most));
         } else {
             left[i] = x;
             right[i] = y;
@@ -1152,6 +1203,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         left[i] *= engine->swell;
         right[i] *= engine->swell;
     }
+    smoothSteps(engine, played - frames, pulled, frames, left, right);
     engine->last[0] = left[frames - 1];
     engine->last[1] = right[frames - 1];
     engine->hush = kHushFrames;
@@ -1237,6 +1289,31 @@ static BOOL separate(SGSingEngine *engine, SGSingSeparator *separator, int stems
         if (convert && !convertWindow(engine->fromModel, engine->modelStem, engine->songStems[s], error)) return NO;
     }
     return YES;
+}
+
+// An 808 that the model took for a drum is given to the bass, by as much as the last windows say (SGSingLowSide.h).
+static void sortLows(SGSingEngine *engine, unsigned generation, uint64_t span, unsigned rate) {
+    float *room = malloc((size_t)(2 * span) * sizeof(float));
+    if (!room) return;
+    for (int s = 1; s < kSGSingMostStems; s++) {
+        float *to = room + (uint64_t)(s - 1) * span;
+        for (uint64_t i = 0; i < span; i++) to[i] = (engine->stems[s][0][i] + engine->stems[s][1][i]) / 2;
+    }
+    const float share = SGSingLowShare(room, room + span, span, rate);
+    free(room);
+    // Not from one bar to the next: a bass that rests for one is still the bass.
+    engine->lowShare = engine->lowOf == generation ? engine->lowShare + (share - engine->lowShare) * 0.25f : share;
+    engine->lowOf = generation;
+    if (engine->lowShare < 0.02f) return;
+    for (int c = 0; c < 2; c++) {
+        SGSingPass pass = {0};
+        SGSingPassSet(&pass, kSGSingLowSide, rate);
+        float *drums = engine->stems[1][c], *bass = engine->stems[2][c];
+        for (uint64_t i = 0; i < span; i++) {
+            const float low = engine->lowShare * SGSingPassLow(&pass, drums[i]);
+            drums[i] -= low, bass[i] += low;
+        }
+    }
 }
 
 // Whether the `span` frames at `start` are all in a break: no vocals to take out, so the model does not run.
@@ -1557,6 +1634,7 @@ static void *work(void *argument) {
             atomic_fetch_add(&engine->windows, 1);
             updateTarget(engine, average / 1e6, rate);
         }
+        if (stems > 1 && !rests) sortLows(engine, generation, span, rate);
         pthread_mutex_lock(&engine->memoryLock);
         if (atomic_load(&engine->generation) != generation) {   // flushed meanwhile: the window is gone
             pthread_mutex_unlock(&engine->memoryLock);
@@ -2086,6 +2164,7 @@ SGSingEngineStats SGSingEngineReadStats(SGSingEngine *engine) {
         .dryFrames = atomic_load(&engine->dryFrames),
         .dropped = atomic_load(&engine->dropped) / rate,
         .aheadStops = atomic_load(&engine->aheadStops),
+        .empties = atomic_load(&engine->empties),
         .written = atomic_load(&engine->written),
         .played = played,
         .mixing = atomic_load(&engine->mixing),

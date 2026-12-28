@@ -1806,6 +1806,9 @@ NSString *SGSingMashupReport(void) {
     if (!engine || SGSingMashupNow() == SGSingMashupOff) return nil;
     SGSingEngineStats stats = SGSingEngineReadStats(engine);
     NSString *numbers = [NSString stringWithFormat:SGL(@"%.0f s ahead · next song %.0f%% · %.0f ms a window"), fmax(0, stats.ready), fmax(0, SGSingMashupOverNear(nextTrack(SGPlayerState()))) * 100, stats.averageMS];
+    // What a crackle would come from, for a screenshot to tell: no sound there in time, the output served late, and the busiest it was.
+    const SGSingGlideStats glide = SGSingGlideReadStats();
+    numbers = [numbers stringByAppendingFormat:@"\n%@", [NSString stringWithFormat:SGL(@"Gaps %u · late %u · busiest %.0f%%"), stats.empties, glide.late + glide.gaps + glide.around, glide.busiest * 100]];
     NSString *where = SGSingWhereText();
     return where ? [NSString stringWithFormat:@"%@\n%@", numbers, where] : numbers;
 }

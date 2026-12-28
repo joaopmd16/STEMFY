@@ -53,6 +53,7 @@ const char *const SGLanguage_vi[] = {
     "Preparing the stems, which takes a minute or two after each install", "Đang chuẩn bị các stem, mất một hai phút sau mỗi lần cài đặt",
     "Drums and bass are still being prepared", "Trống và bass vẫn đang được chuẩn bị",
     "%.0f s ahead · next song %.0f%% · %.0f ms a window", "Trước %.0f giây · bài tiếp theo %.0f%% · %.0f ms mỗi cửa sổ",
+    "Gaps %u · late %u · busiest %.0f%%", "Khoảng trống %u · trễ %u · cao nhất %.0f%%",
     "The stem mode's stretcher and transitions", "Bộ kéo giãn và chuyển bài của chế độ stem",
     "Passable · MIT License", "Passable · Giấy phép MIT",
     "The stem mode's beat model", "Mô hình nhịp của chế độ stem",

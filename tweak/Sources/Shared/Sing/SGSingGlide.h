@@ -6,5 +6,9 @@
 #import "SGSingEngine.h"
 
 void SGSingGlideOn(SGSingEngine *engine, BOOL on);
+// What can be heard as a crackle, since the mode was put on: renders that took nearly as long as the sound they made, or longer; those that were
+// asked for late; the busiest, of the time there was; and the times the stretch could not be gone through.
+typedef struct { unsigned late, gaps, around; float busiest; } SGSingGlideStats;
+SGSingGlideStats SGSingGlideReadStats(void);
 // SGSingEngineRender, through the stretch while it is on and fits.
 OSStatus SGSingGlideRender(SGSingEngine *engine, UInt32 frames, AudioBufferList *data, SGSingPull pull, void *context);

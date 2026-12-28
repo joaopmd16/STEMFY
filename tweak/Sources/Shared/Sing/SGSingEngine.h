@@ -261,6 +261,7 @@ typedef struct {
     unsigned long long windows, failures, dryFrames;   // dry: frames played unseparated while separating
     unsigned long long rested;   // windows in a break, passed without the model
     double dropped;            // seconds of held sound never played (flushes), since the engine was made
+    unsigned empties;          // the times what plays was not there yet, a gap that is heard
     unsigned long long aheadStops;   // renders whose reading ahead stopped where Spotify's mixer had no sound yet
     unsigned long long written, played;   // frames pulled from Spotify's mixer and played, since the engine was made
     bool mixing;               // the vocals are turned down now (the hysteresis in SGSingEngine.m)

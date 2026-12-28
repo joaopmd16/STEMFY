@@ -53,6 +53,7 @@ const char *const SGLanguage_ko[] = {
     "Preparing the stems, which takes a minute or two after each install", "스템을 준비하는 중입니다. 설치할 때마다 1~2분이 걸립니다",
     "Drums and bass are still being prepared", "드럼과 베이스를 아직 준비하는 중입니다",
     "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f초 앞 · 다음 곡 %.0f%% · 창당 %.0fms",
+    "Gaps %u · late %u · busiest %.0f%%", "끊김 %u · 지연 %u · 최대 부하 %.0f%%",
     "The stem mode's stretcher and transitions", "스템 모드의 타임 스트레치와 전환",
     "Passable · MIT License", "Passable · MIT 라이선스",
     "The stem mode's beat model", "스템 모드의 비트 모델",
