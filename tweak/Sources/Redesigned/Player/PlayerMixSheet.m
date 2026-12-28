@@ -1156,7 +1156,7 @@ static SGSingMixPreset aloneOf(SGSingMixPart part) {
             [self refresh];
             return;
         case SGRMixActCellular: {   // braces: a block that captures weakly may not be jumped over
-            [self ask:SGL(@"Download Over Cellular?")
+            [self ask:SGL(@"Download over cellular?")
               message:[NSString stringWithFormat:SGL(@"The download waits for Wi-Fi. Over cellular or a Low Data Mode network it uses up to %@ of your plan."), SGSingModelSizeText()]
                action:SGL(@"Use cellular") then:^{ [weakSelf useCellular]; }];
             return;
@@ -1186,7 +1186,7 @@ static SGSingMixPreset aloneOf(SGSingMixPart part) {
     // Choosing another model stops this one's download. Until it is answered, and on Cancel, the switch stays as it was.
     __weak typeof(self) weakSelf = self;
     [self refresh];
-    [self ask:SGL(@"Stop the Download?")
+    [self ask:SGL(@"Stop the download?")
       message:SGL(@"The voice model coming in stops, and what has come in is kept for when you choose it again.")
        action:SGL(@"Switch") then:^{ [weakSelf setBeta:on]; }];
 }

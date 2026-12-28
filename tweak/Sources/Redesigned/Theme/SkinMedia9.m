@@ -82,7 +82,7 @@ typedef struct {
 } SGRNine;
 
 static SGRNine measure(CGFloat top, CGFloat less, CGFloat height, BOOL max) {
-    SGRNine m = {.top = top, .less = less, .height = height};
+    SGRNine m = {top, less, height};
     m.stageX = max ? 14 : 114;
     m.stageW = 430 - m.stageX;
     m.visH = 392 - less - top;

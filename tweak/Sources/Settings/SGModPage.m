@@ -112,13 +112,6 @@ SGModRow *SGWarningRow(NSString *title, NSString *subtitle, void (^action)(void)
     return row;
 }
 
-SGModRow *SGExplainRow(SGModRow *row, NSString *title, NSString *(^text)(void)) {
-    row.explanationTitle = title;
-    row.explanation = text;
-    if (!row.action) row.action = ^{};   // what makes it look and read as a row to tap
-    return row;
-}
-
 // No subtitle: a list of pages reads as a list, not as a wall of explanations.
 SGModRow *SGPageRow(NSString *title, UIViewController *(^page)(void)) {
     SGModRow *row = [SGModRow new];
@@ -768,11 +761,11 @@ static UIImage *colorDotImage(UIColor *fill, CGFloat side) {
 - (void)segmentChanged {
     NSInteger index = _segmentedControl.selectedSegmentIndex;
     if (_row.setSegmentIndex) _row.setSegmentIndex(index);
-    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
 }
 
 - (void)colorTapped {
-    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     if (_row.colorAction) {
         _row.colorAction();
     } else if (_row.action) {
@@ -1150,14 +1143,14 @@ BOOL SGModRowIsWaiting(SGModRow *row, NSArray<SGModSection *> *sections) {
     if (path) [self nudgeAt:path];
 }
 
-// The switch leans 6pt toward on and settles back, with a warning tap, so the eye and the finger find what to
+// The switch leans 6pt toward on and settles back, with a light tap, so the eye and the finger find what to
 // turn on first. Each nudge starts from wherever the last one has the switch, so taps in a row never jump it.
 // With Reduce Motion nothing moves: the switch's row lights up for a moment instead.
 - (void)nudgeAt:(NSIndexPath *)path {
     UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:path];
     UIView *toggle = controlsIn(cell).lastObject;
     if (!toggle) return;
-    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeWarning];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, toggle);
     if (UIAccessibilityIsReduceMotionEnabled()) {
         UIColor *card = cell.backgroundColor;
@@ -1616,18 +1609,9 @@ BOOL SGModRowIsWaiting(SGModRow *row, NSArray<SGModSection *> *sections) {
         [self nudgeSwitchFor:row];
         return;
     }
-    UITableViewCell *cell = [table cellForRowAtIndexPath:path];
-    UIView *end = SGEndWithoutInfo(cell.accessoryView) ?: cell;   // what a popover points at
     if (flagRowLocked(row)) {
         [table deselectRowAtIndexPath:path animated:YES];
-        // A locked row will not move, and nothing on it says why.
-        SGShowInfo(SGL(@"Overridden by another setting"),
-                   SGL(@"Another switch is forcing this flag, so the row shows what it forces instead of taking a value of its own."), end);
-        return;
-    }
-    if (row.explanation) {
-        [table deselectRowAtIndexPath:path animated:YES];
-        SGShowInfo(SGL(row.explanationTitle ?: row.title), row.explanation(), end);
+        [self explainLock];
         return;
     }
     if (row.opened) row.opened();
@@ -1685,7 +1669,10 @@ BOOL SGModRowIsWaiting(SGModRow *row, NSArray<SGModSection *> *sections) {
         [self showLooksOf:row from:button];
         return;
     }
-    SGShowInfo(SGL(row.title), SGL(row.info), button);
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(row.title) message:SGL(row.info) preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 // A pick closes the popover and flips the row's own switch, so it is stored, counted and followed as a flip by hand is.
@@ -1785,8 +1772,19 @@ static const NSTimeInterval kGlassSwitchSettle = 0.95;
     if (on && row.warning) [self warn:row];
 }
 
+// A locked row will not move, and nothing on it says why.
+- (void)explainLock {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:SGL(@"Overridden by another setting")
+                         message:SGL(@"Another switch is forcing this flag, so the row shows what it forces instead of taking a value of its own.")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+    SGPresentDark(alert);
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)warn:(SGModRow *)row {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SGL(@"%@ Is Unstable"), SGL(row.title)]
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SGL(@"%@ is unstable"), SGL(row.title)]
                                                                   message:SGL(row.warning)
                                                            preferredStyle:UIAlertControllerStyleAlert];
     if (SGRepoURL) [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Open GitHub") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {

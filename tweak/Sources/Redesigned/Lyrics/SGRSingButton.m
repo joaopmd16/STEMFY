@@ -54,7 +54,7 @@ static char kButtonGlassKey, kPanelGlassKey;
     // goes again on a timer, which a swipe up or down never holds open.
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = SGL(@"Karaoke");
-    self.accessibilityHint = SGL(@"Turns the vocals down");
+    self.accessibilityHint = @"Turns the vocals down";
     self.accessibilityTraits = UIAccessibilityTraitButton | UIAccessibilityTraitAdjustable;
 
     _ring = [CAShapeLayer layer];
@@ -195,7 +195,7 @@ static char kButtonGlassKey, kPanelGlassKey;
 #pragma mark - VoiceOver
 
 - (NSString *)accessibilityValue {
-    return [NSString stringWithFormat:SGL(@"%@. Vocals level: %@"), SGL(SGSingStatusText()), SGSingLevelText(SGSingLevel())];
+    return [NSString stringWithFormat:@"%@. %@: %@", SGL(SGSingStatusText()), SGL(@"Vocals"), SGSingLevelText(SGSingLevel())];
 }
 
 - (BOOL)accessibilityActivate {
@@ -230,7 +230,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"Karaoke") message:message preferredStyle:UIAlertControllerStyleAlert];
     // Over the player, which is dark whatever the system's appearance.
     if (action) [alert addAction:[UIAlertAction actionWithTitle:action style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { then(); }]];
-    [alert addAction:[UIAlertAction actionWithTitle:SGL(action ? @"Cancel" : @"OK") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:action ? SGL(@"Cancel") : SGL(@"OK") style:UIAlertActionStyleCancel handler:nil]];
     SGPresentDark(alert);
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }

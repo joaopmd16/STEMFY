@@ -108,7 +108,7 @@ void SGSingMashupSetFader(double place) { sg.fader = place; }
 BOOL SGSingMashupIsNext(SGSingMixPart part) { return sg.next >> part & 1; }
 BOOL SGSingMashupLies(SGSingMixPart part) { return sg.lies >> part & 1; }
 BOOL SGSingMashupGone(SGSingMixPart part) { return sg.gone >> part & 1; }
-int SGSingMashupWill(SGSingMixPart part) { return sg.will[part]; }
+BOOL SGSingMashupWill(void) { return YES; }
 double SGSingMashupShare(void) {
     static const double kOf[4] = {0.36, 0.24, 0.16, 0.24};
     double sum = 0;

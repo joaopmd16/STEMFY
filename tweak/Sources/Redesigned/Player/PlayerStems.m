@@ -36,7 +36,7 @@
 #import "SGRSpectrum.h"
 
 static const CGFloat kLabel = 16, kDim = 0.4, kMiddle = 46, kButton = 44;
-static const NSTimeInterval kHold = 0.22, kLook = 0.1;
+static const NSTimeInterval kHold = 0.15, kLook = 0.1;
 static const NSUInteger kMostComing = 4;
 // The discs' radii as shares of the stage: alone, one of two at least and how much its share adds, held, and the third's.
 static const CGFloat kAlone = 0.225, kLeast = 0.128, kGrows = 0.098, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
@@ -1491,10 +1491,9 @@ static UIControl *addControl(void) {
     BOOL mixed = _phase != SGSingStemAlone;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
         SGSingMixPart part = (SGSingMixPart)i;
-        BOOL on = (mixed && !SGSingMashupGone(part)) || SGSingMashupPartOn(part);
-        if (mixed && SGSingMashupGone(part)) on = NO;   // it left its place empty
+        BOOL on = mixed || SGSingMashupPartOn(part);
         [_parts[i] setRim:mixed && (_phase == SGSingStemMixed ? SGSingMashupFromBase(part) : SGSingMashupIsNext(part)) ? UIColor.whiteColor : lit
-                     half:mixed && SGSingMashupLies(part) ? UIColor.whiteColor : nil settled:on && SGSingMashupSettled(part)];
+                     half:nil settled:on && SGSingMashupSettled(part)];
         _parts[i].volume = SGSingMashupVolume(part);
         CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
         if (!_splits && fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;

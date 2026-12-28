@@ -501,7 +501,7 @@ static NSString *editionKey(NSString *artist, NSString *album) {
     return [NSString stringWithFormat:@"%@\n%@", SGMotionNameKey(artist), SGMotionNameKey(album)];
 }
 
-NSString *SGMotionChosenEdition(NSString *artist, NSString *album) {
+static NSString *chosenEdition(NSString *artist, NSString *album) {
     id name = [NSUserDefaults.standardUserDefaults dictionaryForKey:kEditionsKey][editionKey(artist, album)];
     return [name isKindOfClass:NSString.class] ? name : nil;
 }
@@ -525,7 +525,7 @@ void SGMotionAlbumCover(NSString *uri, NSString *artist, NSString *album, SGMoti
                 return;
             }
             NSString *video = nil;
-            for (NSDictionary *attributes in editionsIn(found, artist, album, SGMotionChosenEdition(artist, album) ?: album)) {
+            for (NSDictionary *attributes in editionsIn(found, artist, album, chosenEdition(artist, album) ?: album)) {
                 video = videoOf(attributes[@"editorialVideo"], shape);
                 if (video) break;
             }

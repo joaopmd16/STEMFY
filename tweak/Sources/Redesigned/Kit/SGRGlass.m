@@ -1,4 +1,3 @@
-#import "Core/SGBackdropLuma.h"
 #import "Core/SGCore.h"
 #import "SGRGlass.h"
 #import "SGRTokens.h"
@@ -468,7 +467,7 @@ void SGRGlassSetFilm(UIView *shape, BOOL on, CGFloat radius) {
     }
 }
 
-const CGFloat SGRBarDim = SGGlassBrightDim;
+const CGFloat SGRBarDim = 0.45;
 
 UIView *SGRDarkenGlass(UIView *pane, const void *key, CGFloat radius, CGFloat alpha) {
     if (@available(iOS 26.0, *)) return nil;

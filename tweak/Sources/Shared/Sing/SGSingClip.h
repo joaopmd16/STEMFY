@@ -4,7 +4,6 @@
 #import <Foundation/Foundation.h>
 #import "SGSingBeat.h"
 #import "SGSingEngine.h"
-#import "SGSingRecipe.h"
 #import "SGSingSeparator.h"
 #import "SGSingTones.h"
 
@@ -14,13 +13,12 @@
     uint64_t frames;
     SGSingPulse pulse;                     // in frames at kSGSingRate, once `heard`
     SGSingTones tones;                     // of its music, the drums left out; once `heard`
-    SGSingSheet *sheet;                    // what each of its parts is like, where they are four; once `heard`
     SGSingPulse better;                    // the same by the beat model, which knows a bar's first beat; once `refined`
 }
 @property (nonatomic, copy) NSString *uri;
 @property (atomic) BOOL apart;             // drums and bass on their own
 @property (atomic) BOOL heard, failed, refined;
-@property (atomic) double loud;            // of the whole of it as it came, SGSingLoudness'
+@property (atomic) double loud;            // of the whole of it as it came
 @property (atomic) double progress;        // of the work on it, 0 to 1
 // Stereo at kSGSingRate, copied; at most 28 s are kept.
 - (instancetype)initWithLeft:(const float *)left right:(const float *)right frames:(uint64_t)count;

@@ -136,9 +136,10 @@ typedef struct {
     bool baked;
     float turns[kSGSingMashParts], closes[kSGSingMashParts], closed[kSGSingMashParts];
     bool alone;       // the next song's voice waits for its first bar with the rest of it, as what plays until then is in another key
-    // The next song as it comes in over this: how loud, 0 for as it is or the last one was (SGSingEngineSetTrim); and its voice from its first
-    // bar on, up from `sings` of itself over `singsOver` frames, 0 for all of it at once.
-    float enters, sings, singsOver;
+    double fadesOver; // frames from `beat` on over which the song that plays goes down (SGSingPass.h's SGSingBedLeaves); 0 for not at all
+    // The next song as it comes in over this: how loud, 0 for as it is (SGSingEngineSetTrim); and the frames from its first bar on that its
+    // voice and its bass take to be whole, 0 for there at that bar.
+    float enters, singsOver;
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);

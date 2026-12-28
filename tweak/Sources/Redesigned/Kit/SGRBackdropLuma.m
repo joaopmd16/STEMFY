@@ -1,13 +1,12 @@
 #import <objc/runtime.h>
 #import "Core/SGCore.h"
-#import "Core/SGGlass.h"
-#import "SGBackdropLuma.h"
+#import "SGRBackdropLuma.h"
 
 // -[_UILumaTrackingBackdropView] (UIKitCore, iOS 27.2). It starts paused, and calls its delegate with 1 for a light
 // background and 2 for a dark one as the mean luminance leaves the two boundaries.
-typedef struct { double minimum, maximum; } SGLumaBounds;
-@interface NSObject (SGLumaTracker)
-- (instancetype)initWithTransitionBoundaries:(SGLumaBounds)bounds delegate:(id)delegate frame:(CGRect)frame;
+typedef struct { double minimum, maximum; } SGRLumaBounds;
+@interface NSObject (SGRLumaTracker)
+- (instancetype)initWithTransitionBoundaries:(SGRLumaBounds)bounds delegate:(id)delegate frame:(CGRect)frame;
 - (void)setPaused:(BOOL)paused;
 - (void)unpauseAfterSeedingWithLumaLevel:(NSUInteger)level;
 @end
@@ -15,21 +14,21 @@ typedef struct { double minimum, maximum; } SGLumaBounds;
 static const NSUInteger kLight = 1, kDark = 2;
 // Of the mean over one tracker's area. The white text of a list on black stays under both; a white cover that reaches the
 // text does not.
-static const SGLumaBounds kBounds = {0.08, 0.12};
+static const SGRLumaBounds kBounds = {0.08, 0.12};
 // Text takes light from this far around it, as glass blurs what is behind. A tracker tells a mean, in which one cover under
 // a long line would be lost, so a part of a pane has a row of trackers, each about half a small cover wide. On an iPad's
 // long line they are wider, up to 90 pt, and no more than eight.
 static const CGFloat kReach = 14, kTrackerWidth = 50;
 static const NSUInteger kMostTrackers = 8;
 
-@interface SGLumaWatch : UIView
+@interface SGRLumaWatch : UIView
 @property (nonatomic, weak) UIView *target;
 @property (nonatomic) CGRect part;   // in the target's coordinates, null for all of it
 @property (nonatomic, copy) void (^changed)(UIView *view);
 @property (nonatomic) BOOL bright;
 @end
 
-@implementation SGLumaWatch {
+@implementation SGRLumaWatch {
     NSMutableArray<UIView *> *_trackers;
     NSHashTable<UIView *> *_lit;   // the trackers that have something bright behind them
     NSArray<NSLayoutConstraint *> *_edges;
@@ -141,19 +140,19 @@ static BOOL trackerAvailable(void) {
 
 static char kWatchKey;
 
-static SGLumaWatch *watchOf(UIView *view) {
-    SGLumaWatch *watch = objc_getAssociatedObject(view, &kWatchKey);
+static SGRLumaWatch *watchOf(UIView *view) {
+    SGRLumaWatch *watch = objc_getAssociatedObject(view, &kWatchKey);
     if (!watch) {
-        watch = [SGLumaWatch new];
+        watch = [SGRLumaWatch new];
         watch.target = view;
         objc_setAssociatedObject(view, &kWatchKey, watch, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return watch;
 }
 
-BOOL SGBrightBehind(UIView *view, void (^changed)(UIView *view)) {
+BOOL SGRBrightBehind(UIView *view, void (^changed)(UIView *view)) {
     if (!trackerAvailable()) return YES;
-    SGLumaWatch *watch = watchOf(view);
+    SGRLumaWatch *watch = watchOf(view);
     watch.changed = changed;
     // Outside any effect view around the pane: a visual effect view takes no subviews of its own, and its glass would be
     // what is measured.
@@ -164,7 +163,7 @@ BOOL SGBrightBehind(UIView *view, void (^changed)(UIView *view)) {
     if (watch.superview != host) {
         // The watch of a pane that UIKit has replaced here would go on measuring for nobody.
         for (UIView *old in host.subviews) {
-            if ([old isKindOfClass:SGLumaWatch.class] && ![((SGLumaWatch *)old).target isDescendantOfView:host]) [old removeFromSuperview];
+            if ([old isKindOfClass:SGRLumaWatch.class] && ![((SGRLumaWatch *)old).target isDescendantOfView:host]) [old removeFromSuperview];
         }
         [host insertSubview:watch belowSubview:under];
     }
@@ -176,44 +175,18 @@ BOOL SGBrightBehind(UIView *view, void (^changed)(UIView *view)) {
     return watch.bright;
 }
 
-void SGMeasureBehind(UIView *view, CGRect part) {
+void SGRMeasureBehind(UIView *view, CGRect part) {
     if (!trackerAvailable()) return;
-    SGLumaWatch *watch = watchOf(view);
+    SGRLumaWatch *watch = watchOf(view);
     if (CGRectEqualToRect(watch.part, part)) return;
     watch.part = part;
     if (watch.superview) [watch place];
     [watch setNeedsLayout];
 }
 
-void SGStopBehind(UIView *view) {
-    SGLumaWatch *watch = objc_getAssociatedObject(view, &kWatchKey);
+void SGRStopBehind(UIView *view) {
+    SGRLumaWatch *watch = objc_getAssociatedObject(view, &kWatchKey);
     // A report on its way would ask for the brightness again, and put the watch back.
     watch.changed = nil;
     [watch removeFromSuperview];
-}
-
-UIColor *SGGlassDimmedTint(void) {
-    UIVisualEffect *effect = SGGlassEffect();
-    CGFloat r = 0, g = 0, b = 0, a = 0;
-    if (![effect isKindOfClass:UIBlurEffect.class]) [(UIColor *)[effect valueForKey:@"tintColor"] getRed:&r green:&g blue:&b alpha:&a];
-    CGFloat under = a * (1 - SGGlassBrightDim), alpha = SGGlassBrightDim + under;
-    return [UIColor colorWithRed:r * under / alpha green:g * under / alpha blue:b * under / alpha alpha:alpha];
-}
-
-void SGKeepGlassReadable(UIView *surface, UIVisualEffectView *glass) {
-    SGKeepGlassReadableThen(surface, glass, nil);
-}
-
-void SGKeepGlassReadableThen(UIView *surface, UIVisualEffectView *glass, void (^turned)(UIView *surface, BOOL dimmed)) {
-    static char kDimmedKey;
-    if (SGBelowiOS26() || !surface || !glass.effect) return;
-    __weak UIVisualEffectView *weakGlass = glass;
-    BOOL bright = SGBrightBehind(surface, ^(UIView *view) { SGKeepGlassReadableThen(view, weakGlass, turned); });
-    NSNumber *was = objc_getAssociatedObject(glass, &kDimmedKey);
-    if (was ? was.boolValue == bright : !bright) return;
-    objc_setAssociatedObject(glass, &kDimmedKey, @(bright), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIVisualEffect *effect = SGGlassEffect();
-    if (bright) [effect setValue:SGGlassDimmedTint() forKey:@"tintColor"];
-    [UIView animateWithDuration:glass.window ? 0.25 : 0 animations:^{ glass.effect = effect; }];
-    if (turned) turned(surface, bright);
 }

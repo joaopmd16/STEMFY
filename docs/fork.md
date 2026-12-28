@@ -79,6 +79,15 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | Só voz, Só melodia e Os dois na Live Activity, na Central de Controle, na Siri e nos Atalhos | `Shared/LiveActivity/`, `extension/LiveActivity/` (`VoiceModes`, `Controls.swift`), `SGSingMixSetMode` |
 | Trocar de música ou pular com a mixagem ligada espera em silêncio (cerca de 1 s) em vez de tocar a original | `SGSingEngineSetHold` e `SGSingEngineLanded` em `SGSingEngine.m`, `applyHold` em `Sing.x` |
 
+**Base desde 27/12/2026, 20:52 (João): a lógica de som e transição é a de `bd88cd7d`, que ele chamou de a melhor.** Por cima dela só entrou, a pedido
+dele: o visual novo inteiro do Modo stem (borda com a capa esticada, manchas de cor no fundo, 1 disco virando 4, pílula, nomes, botão "Stems", opções em 4
+abas, hora da tela bloqueada igual à da barra); a **curta** (8 compassos sozinha e no máximo 8 ou 18 s das duas, mesmo com o BPM corrigido depois, e trocar o
+tipo move a bolinha na hora); a **entrada suave** (a principal baixa a transição inteira, até uns 9 dB, a próxima entra a 0,6 do volume e sobe, chega a
+0,82 e leva 8 compassos até o volume dela, com voz e baixo em degradê); segurar uma parte isola **na hora**, sem esperar a batida. Ficou **de fora** o que
+veio depois na lógica: receita por stem, preenchimento do grave, voz ouvida um compasso antes, limitador em 0,80 e a beta 30 do Vitrine. Tudo isso está em
+`216bf165` (IPA de 27/12, 18:30). Não traga de volta sem ele pedir. Onde: `SGSingBedLeaves` e `SGSingBedComes` em `SGSingPass.h`, `fadesOver`, `enters` e
+`singsOver` em `SGSingBase`, `level` em `SGSingBedPlan`, `windowNow` e `kindOfMix` em `SGSingMashup.m`, `StemClock.x`, `PlayerStemRing.m`.
+
 A estrela da tela bloqueada fica como no Vitrine (troca vídeo e letra): não usar para outra coisa.
 
 Decisões do João no card da letra: capa, música, artista e logo ficam sempre à esquerda; o alinhamento mexe só na letra.
@@ -108,7 +117,7 @@ dá `no_app_root`. Com Apple ID grátis o app vence em 7 dias.
 **Antes de cada IPA, olhe se saiu beta nova** (passo 1) e, se saiu, junte antes de mexer em qualquer coisa: o João pediu isso em
 25/12/2026.
 
-A base é a versão em `version.txt` (1.0.0-beta.30, junto em 27/12/2026). O histórico daqui não tem o deles, então o merge é
+A base é a versão em `version.txt` (1.0.0-beta.29, junto em 26/12/2026; a 30 está pronta em `216bf165`, fora desde que o João pediu a volta à estável). O histórico daqui não tem o deles, então o merge é
 feito à parte:
 
 1. `git fetch https://github.com/My-Name-Is-Jeff/vitrine 'refs/tags/*:refs/up/tags/*'`
@@ -123,6 +132,7 @@ tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são
 
 ## A fazer
 
+- **Conferir com ele o IPA de 27/12/2026, 22h (estável com visual novo):** no par Eu vs Me para US! o grave volta a sumir uns 7 s, porque o trecho da US! não tem 808 ali: é da versão que ele escolheu. Se ele reclamar, o preenchimento está em `SGSingLowsFill`, de `216bf165`.
 - **Conferir com ele o IPA de 27/12/2026, à noite (os dois vídeos das 16:14):** testado num Mac com os trechos públicos de Eu vs Me e US!, e de Passado e Vida Nova (`stems pair`, que não ficam no repositório), e a tela num simulador; nunca num iPhone. Em 8 rodadas dos dois pares: até 1,0 s sem grave (no IPA das 13h, de 1,8 a 3,7 s em Passado para Vida Nova) e pico de 0,80. Se o modelo de batida conta metade ou o dobro depois, a janela fica com os mesmos segundos (`held` em `windowNow`): sem isso a mistura durava até 35 s. A estratégia "textura" ainda cai uns 11 dB no fim com músicas inventadas (limite 9). No log: "low end is", "filled from its other bars" e "this song's low end in the". Depois que a próxima fica sozinha, o grave é o da própria música: a US! começa com compassos sem 808.
 - **Conferir com ele o IPA de 27/12/2026 (documento do Muse, tudo feito):** receita por stem, volume e voz em degradê, tipo valendo na hora, espectro em volta dos discos, uma bolinha virando quatro, pílula tocável, hora da tela bloqueada igual à da barra. O som só foi testado num Mac, com músicas inventadas, e a tela num simulador, nunca num iPhone. Se piorar, a versão boa é a de `bd88cd7d`. Detalhes em `docs/proximas-atualizacoes.md`. No log: "of the next song the drums" (a receita), "with its voice heard coming", "what this song keeps is there to".
 - **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): o Neural Engine, os cortes na troca, o chimbal

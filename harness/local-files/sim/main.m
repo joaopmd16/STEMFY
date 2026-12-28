@@ -181,7 +181,7 @@ static UIImage *redSquare(void) {
         UIViewController *editor = [self editorOver:player];
         UIAlertController *confirm = (UIAlertController *)editor.presentedViewController;
         CHECK(@"a swipe away with changes asks first", [confirm isKindOfClass:UIAlertController.class] && confirm.preferredStyle == UIAlertControllerStyleActionSheet
-              && [confirm.actions.firstObject.title isEqualToString:@"Discard Changes"]);
+              && [confirm.actions.firstObject.title isEqualToString:@"Discard changes"]);
         shot(@"discard");
     });
     after(19, ^{

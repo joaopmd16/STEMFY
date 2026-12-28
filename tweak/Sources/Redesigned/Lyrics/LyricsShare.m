@@ -160,12 +160,13 @@ UIImage *SGRLyricsCard(NSArray<NSString *> *lines, NSString *title, NSString *ar
     UIView *page = self.navigationController.view;
     page.userInteractionEnabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL written = [UIImagePNGRepresentation(SGRLyricsCard(texts, song, artist, cover, ground)) writeToURL:file options:NSDataWritingAtomic error:nil];
+        NSError *error;
+        BOOL written = [UIImagePNGRepresentation(SGRLyricsCard(texts, song, artist, cover, ground)) writeToURL:file options:NSDataWritingAtomic error:&error];
         dispatch_async(dispatch_get_main_queue(), ^{
             page.userInteractionEnabled = YES;
             if (!page.window) return;   // pulled down meanwhile
             if (!written) {
-                SGShowNotice(self, SGL(@"Could Not Make the Picture"), SGL(@"Free some space on this device and try again."));
+                SGShowNotice(self, SGL(@"Could not make the picture"), error.localizedDescription);
                 return;
             }
             SGLog(@"lyrics share: %lu lines, cover %@", (unsigned long)texts.count, cover ? @"in" : @"none");

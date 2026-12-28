@@ -129,26 +129,25 @@ NSString *SGDSPImportFile(SGDSPFileKind kind, NSURL *url, NSError **error) {
     NSString *isNot = [NSString stringWithFormat:kind == SGDSPFileImpulseResponse ? SGL(@"%@ is not an impulse response") : kind == SGDSPFileDDC ? SGL(@"%@ is not a DDC file")
                                                                                   : SGL(@"%@ is not a Liveprog script"), name ?: SGL(@"The file")];
     if (!name.length || [name hasPrefix:@"."] || ![extensions containsObject:name.pathExtension.lowercaseString]) {
-        if (error) *error = fileError([NSString stringWithFormat:@"%@. %@", isNot,
-                                       [NSString stringWithFormat:SGL(@"Pick a %@ file."), [@"." stringByAppendingString:[extensions componentsJoinedByString:@", ."]]]]);
+        if (error) *error = fileError([NSString stringWithFormat:@"%@ (.%@)", isNot, [extensions componentsJoinedByString:@", ."]]);
         return nil;
     }
     BOOL scoped = [url startAccessingSecurityScopedResource];
-    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
+    NSError *readError = nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&readError];
     if (scoped) [url stopAccessingSecurityScopedResource];
     if (!data) {
-        if (error) *error = fileError([NSString stringWithFormat:SGL(@"%@ could not be read. Download it to this iPhone, then pick it again."), name]);
+        if (error) *error = readError ?: fileError([NSString stringWithFormat:SGL(@"%@ could not be read"), name]);
         return nil;
     }
     if (!looksLike(kind, data)) {
-        if (error) *error = fileError([NSString stringWithFormat:@"%@. %@", isNot, SGL(@"Pick another file.")]);
+        if (error) *error = fileError(isNot);
         return nil;
     }
     NSString *path = [SGDSPLibraryDirectory(kind) stringByAppendingPathComponent:name];
     NSError *writeError = nil;
     if (![data writeToFile:path options:NSDataWritingAtomic error:&writeError]) {
-        SGLog(@"dsp: a file not written to the %@ library: %@", libraryName(kind), SGErrorCode(writeError));
-        if (error) *error = fileError([NSString stringWithFormat:SGL(@"%@ could not be saved. Free some space on this device and try again."), name]);
+        if (error) *error = writeError;
         return nil;
     }
     SGLog(@"dsp: a file added to the %@ library (%lu bytes)", libraryName(kind), (unsigned long)data.length);

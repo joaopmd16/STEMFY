@@ -45,8 +45,8 @@ enum { kWaitPace = 8, kHushFrames = 256 };
 static const float kSwellSeconds = 0.02f;
 // A part goes from the one song to the other this many seconds ahead of the beat, the length of its shortest fade: a kick struck in the
 // middle of one has lost its attack.
-static const float kBassComes = 0.6f;   // how much of the next song's own bass is there as that comes in
 static const double kSooner = 0.022;
+static const float kBassComes = 0.6f;   // how much of the next song's own bass is there as that comes in
 enum { kAllButVocals = 1u << kSGSingMashDrums | 1u << kSGSingMashBass | 1u << kSGSingMashRest };
 // Spotify's mixer has its sound in blocks: 1.6 s of it, then nothing until about a second on, however fast it is read (recorded on an
 // iPhone, 2026-12-25), and the nothing is zeros, not always marked silent. So it is read as fast as it goes, and what is zeros for
@@ -124,7 +124,7 @@ struct SGSingEngine {
     atomic_uint paceTo, paceBy;                      // SGSingEngineSetPaceTo: where it goes, and by how much in a second
     atomic_uint ownPaceBits, speedTo;                // the pace alone; and SGSingEngineSetSpeed
     atomic_uint volumes[kSGSingMashParts], fader;    // SGSingEngineSetMashVolume and SetFader; floats
-    atomic_uint trimNow, trimTo, trimBy;        // SGSingEngineSetTrim; floats
+    atomic_uint trimNow, trimTo, trimBy;             // SGSingEngineSetTrim; floats
     atomic_uint loopLevels[kSGSingMashParts];        // SGSingEngineReadHeard's of the loop; floats
     atomic_bool glides;
     atomic_uint asideAhead;              // SGSingEngineSetAsideAhead; a float
@@ -158,10 +158,9 @@ struct SGSingEngine {
     _Atomic(const SGSingBase *) goesPlays;   // it, while it is read there
     // As the next song comes in over a way made for it: how much of its voice is there, and by how much more with each frame.
     float comes, comesBy;
-    double comesAt;               // the position it begins to at,
-    float sings;                  // and how much of it is there then
+    float bassComes;              // the same of its bass, from the first bar on
+    double bassAt;
     float trim;                   // SGSingEngineSetTrim, as heard now
-    float keyWaits;               // the key that song comes in at, from the position `comesAt` on; 0 for none
     float limit;                  // how much of the sound two songs make is rounded where it is too loud: 0 with one song alone
     float key;                    // SGSingEngineSetKey, as heard now; and as asked for, over how many seconds
     atomic_uint keyNow, keyFrom, keySeconds;
@@ -442,19 +441,17 @@ static inline float curve(float a, float b, float c, float d, float t) {
     return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 
-// Two songs together go past full scale now and then: what does is turned down after this (SGSingGlide.m), and only what is far over it is
-// rounded off here, for that not to have to go down by much.
+// Two songs together go past full scale: rounded off above 0.8 rather than cut, which is heard as a crackle.
 static inline float rounded(float x) {
     float size = fabsf(x);
-    return size <= 0.95f ? x : copysignf(0.95f + 0.3f * tanhf((size - 0.95f) / 0.3f), x);
+    return size <= 0.8f ? x : copysignf(0.8f + 0.2f * tanhf((size - 0.8f) * 5), x);
 }
 
 // Two songs together are turned down a little, within a second, and up again as one is left; what is still too loud is rounded.
 // `sounds`, whether there are two: for as long as there are, and a moment after, it is rounded, however little it is turned down.
 static void giveRoom(SGSingEngine *engine, float to, bool sounds, UInt32 frames, float *left, float *right) {
     if (engine->room <= 0 && to <= 0 && !sounds && engine->limit <= 0) return;
-    // Up again so slowly that it is not heard as the one that is left being turned up.
-    float by = (to < engine->room ? 0.03f : 0.2f) / engine->renderRate, limits = 1 / (0.03f * engine->renderRate), limited = sounds ? 1 : 0;
+    float by = (to < engine->room ? 0.3f : 0.2f) / engine->renderRate, limits = 1 / (0.03f * engine->renderRate), limited = sounds ? 1 : 0;
     for (UInt32 i = 0; i < frames; i++) {
         engine->room += fmaxf(-by, fminf(to - engine->room, by));
         // Put in and taken out over a moment: from one frame to the next it would be a click on every loud one.
@@ -618,7 +615,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed);
     if (solo != engine->soloNow || off != engine->offNow) {
         bool back = atomic_load_explicit(&engine->backAtOnce, memory_order_relaxed), grid = frames == 0 || onGrid(engine, position, frames);
-        if (grid || (back && solo < 0)) engine->soloNow = solo;
+        // Heard by itself the moment a finger is on it: a beat's wait there is felt as the player being slow.
+        if (grid || solo >= 0 || back) engine->soloNow = solo;
         if (grid || (back && !off)) engine->offNow = off;
     }
     solo = engine->soloNow;
@@ -658,10 +656,18 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         song[p] *= volume, loop[p] *= volume;
     }
     if (engine->comes < 1) {
-        if ((double)position + frames >= engine->comesAt) engine->comes = fminf(1, engine->comes + engine->comesBy * frames);
-        song[kSGSingMashVocals] *= engine->sings + (1 - engine->sings) * sinf(engine->comes * (float)M_PI_2);
-        // Its bass as well, if from more of it: an 808 at its loudest at once is a blow after what was heard before.
-        if (engine->sings < 1) song[kSGSingMashBass] *= kBassComes + (1 - kBassComes) * sinf(engine->comes * (float)M_PI_2);
+        engine->comes = fminf(1, engine->comes + engine->comesBy * frames);
+        song[kSGSingMashVocals] *= sinf(engine->comes * (float)M_PI_2);
+    }
+    // Its bass as well, if from more of it: an 808 at its loudest at once is a blow after what was heard before.
+    if (engine->bassComes < 1) {
+        if ((double)position + frames >= engine->bassAt) engine->bassComes = fminf(1, engine->bassComes + engine->comesBy * frames);
+        song[kSGSingMashBass] *= kBassComes + (1 - kBassComes) * engine->bassComes;
+    }
+    // On the way over this song goes down as the next one comes up (SGSingPass.h).
+    if (parting && parting->baked && parting->fadesOver > 0 && !gone && parting->generation == atomic_load_explicit(&engine->generation, memory_order_relaxed)) {
+        const float down = SGSingBedLeaves(((double)position + frames - parting->beat) / parting->fadesOver);
+        for (int p = 0; p < kSGSingMashParts; p++) song[p] *= down;
     }
 }
 
@@ -733,8 +739,6 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
             break;
         }
         if (engine->loopAt < 0) engine->loopAt = 0;
-        // What is played once goes in a moment at its end, where nothing took over from it.
-        const float ends = base->repeats ? 1 : fminf(1, (float)(length - engine->loopAt) / (0.012f * rate));
         float l = 0, r = 0;
         for (int p = 0; p < kSGSingMashParts; p++) {
             float part = p == kSGSingMashVocals && muted ? 0 : parts[p];
@@ -757,8 +761,8 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
             if (engine->goesAt >= (double)goes->frames) engine->goesAt -= (double)goes->frames;
             engine->goesAmount = fmaxf(0, engine->goesAmount - goesBy);
         }
-        left[i] += engine->baseAmount * ends * l;
-        right[i] += engine->baseAmount * ends * r;
+        left[i] += engine->baseAmount * l;
+        right[i] += engine->baseAmount * r;
         heard = fmaxf(heard, engine->baseAmount * fmaxf(engine->partAmount[kSGSingMashRest], engine->partAmount[kSGSingMashDrums]));
         engine->loopAt += step;
     }
@@ -858,7 +862,6 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
             endTail(engine);   // another song, or a seek, over the one that was coming
             storeFloat(&engine->trimNow, engine->trim = loadFloat(&engine->trimTo));
         }
-        engine->comesAt = engine->keyWaits = 0;
         engine->ranOut = 0;
         startOver(engine, 0);
         engine->waiting = true;   // for as long as there is something to wait for, below
@@ -875,10 +878,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     }
     if (atomic_exchange_explicit(&engine->freshBudget, false, memory_order_relaxed)) engine->recovering = engine->steady = 0;
 
-    if (engine->keyWaits != 0 && (double)atomic_load_explicit(&engine->played, memory_order_relaxed) + frames >= engine->comesAt) {
-        engine->key = engine->keyWaits, engine->keyWaits = 0;
-        storeFloat(&engine->keyNow, engine->key);
-    } else if (engine->key != 0) {
+    if (engine->key != 0) {
         float by = fabsf(loadFloat(&engine->keyFrom)) * frames / (fmaxf(loadFloat(&engine->keySeconds), 1) * engine->renderRate);
         engine->key = fabsf(engine->key) <= by ? 0 : engine->key - copysignf(by, engine->key);
         storeFloat(&engine->keyNow, engine->key);
@@ -943,12 +943,13 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         // The new song's own music takes over on its first bar; what is sung before that is heard.
         atomic_store_explicit(&engine->mashNow, !base->baked ? atomic_load_explicit(&engine->mashWanted, memory_order_relaxed) : base->alone ? kAllButVocals | 1u << kSGSingMashVocals : kAllButVocals, memory_order_relaxed);
         if (base->baked) {
-            // Its voice from its first bar on, a little of it at first; and the key with that bar, as what plays up to there is in it already.
-            engine->comes = base->singsOver > 0 ? 0 : 1;
-            engine->comesBy = 1 / fmaxf(0.03f * engine->renderRate, base->singsOver);
-            engine->comesAt = base->beat - kSooner * engine->renderRate;
-            engine->sings = base->sings;
-            engine->keyWaits = loadFloat(&engine->keyFrom);
+            // In the middle of a word, as a rule: it comes up over what is left to its first bar.
+            engine->comes = 0;
+            engine->comesBy = 1 / fmaxf(0.03f * engine->renderRate, (float)fmin(base->beat - (double)played - kSooner * engine->renderRate, 2.0 * engine->renderRate) + base->singsOver);
+            engine->bassComes = base->singsOver > 0 ? 0 : 1;
+            engine->bassAt = base->beat - kSooner * engine->renderRate;
+            engine->key = loadFloat(&engine->keyFrom);
+            storeFloat(&engine->keyNow, engine->key);
         }
         if (base->enters > 0) engine->trim = base->enters, storeFloat(&engine->trimNow, engine->trim);
         engine->waiting = false;
@@ -1650,7 +1651,7 @@ SGSingEngine *SGSingEngineCreate(void) {
     atomic_store(&engine->mashSolo, -1);
     storeFloat(&engine->mashSnap, 4);
     engine->soloNow = -1;
-    engine->comes = engine->trim = 1;
+    engine->comes = engine->bassComes = engine->trim = 1;
     storeFloat(&engine->trimNow, 1);
     storeFloat(&engine->trimTo, 1);
     storeFloat(&engine->trimBy, 1);

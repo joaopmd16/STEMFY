@@ -30,3 +30,10 @@ static inline double SGSingCorner(bool drums, double way) {
     way = fmax(0, fmin(way, 1));
     return drums ? 9000 * pow(150 / 9000.0, way) : 9000 * pow(200 / 9000.0, way);
 }
+
+// How loud the two are on the way over, `x` of it gone by, 0 to 1: this song goes down all the way, and the next one comes up from well under it to
+// kSGSingBedEnters, as loud as which it comes in itself, to go up from there (SGSingBase's enters).
+static const float kSGSingBedEnters = 0.82f;
+static inline float SGSingBedEven(double x) { return x <= 0 ? 0 : x >= 1 ? 1 : (float)(x * x * (3 - 2 * x)); }
+static inline float SGSingBedLeaves(double x) { return 1 - 0.65f * SGSingBedEven(x); }
+static inline float SGSingBedComes(double x) { return 0.6f + (kSGSingBedEnters - 0.6f) * SGSingBedEven(x / 0.8); }

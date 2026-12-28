@@ -194,10 +194,10 @@ static UIImageView *roundCover(void) {
     else change();
 }
 
-// Each part's glyph, lit as the next song has it; half where that only lies over this one's.
+// Each part's glyph, lit as the next song has it.
 - (void)showParts {
     for (int i = 0; i < kSGSingMixParts; i++) {
-        const CGFloat alpha = SGSingMashupIsNext(kOrder[i]) ? 1 : SGSingMashupLies(kOrder[i]) ? 0.65 : 0.28;
+        const CGFloat alpha = SGSingMashupIsNext(kOrder[i]) ? 1 : 0.28;
         if (fabs(_glyphs[i].alpha - alpha) < 0.01) continue;
         UIImageView *glyph = _glyphs[i];
         const BOOL lit = alpha > glyph.alpha;

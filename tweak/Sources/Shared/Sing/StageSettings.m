@@ -43,8 +43,9 @@ UIViewController *SGStageSettingsPage(BOOL linksToKaraoke) {
         [page.stage refresh];
     };
     // What is wrong, or what it waits for: a stage that plays needs no words.
-    SGModRow *status = SGStatActionRow(@"Status", nil, ^NSString *{ return SGStageStatusText(); }, nil);
-    SGExplainRow(status, @"Stage", ^NSString *{ return SGStageStatusDetail() ?: SGStageStatusText(); });
+    SGModRow *status = SGStatActionRow(@"Status", nil, ^NSString *{ return SGStageStatusText(); }, ^{
+        SGShowNotice(page, SGL(@"Stage"), SGStageStatusDetail() ?: SGL(SGStageStatusText()));
+    });
     SGWithStyle(status, SGActionStylePlain);
     status.visible = ^BOOL {
         SGSingState state = SGStageCurrentState();

@@ -5,7 +5,7 @@
 #import "Settings/SGModPage.h"
 #import "Redesigned/Kit/SGRAccent.h"
 #import "Redesigned/Kit/SGRAccentSwatches.h"
-#import "Core/SGBackdropLuma.h"
+#import "Redesigned/Kit/SGRBackdropLuma.h"
 #import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRTokens.h"
 #import "Redesigned/Theme/AppLook.h"
@@ -50,7 +50,11 @@ UIColor *SGRBarTint(void) {
     static UIColor *tint;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        if (!SGBelowiOS26() && !SGRLookNow()) tint = SGGlassDimmedTint();
+        if (SGBelowiOS26() || SGRLookNow()) return;
+        CGFloat r = 0, g = 0, b = 0, a = 0;
+        [(UIColor *)[SGGlassEffect() valueForKey:@"tintColor"] getRed:&r green:&g blue:&b alpha:&a];
+        CGFloat under = a * (1 - SGRBarDim), alpha = SGRBarDim + under;
+        tint = [UIColor colorWithRed:r * under / alpha green:g * under / alpha blue:b * under / alpha alpha:alpha];
     });
     return tint;
 }
@@ -59,7 +63,7 @@ void SGRTintBarGlass(UIView *pane) {
     static char kTintedKey;
     // A pane switched off (SGRShowGlass) has no effect to change, and is looked at again once it shows.
     if (!SGRBarTint() || ![pane isKindOfClass:UIVisualEffectView.class]) return;
-    BOOL bright = SGBrightBehind(pane, ^(UIView *view) { SGRTintBarGlass(view); });
+    BOOL bright = SGRBrightBehind(pane, ^(UIView *view) { SGRTintBarGlass(view); });
     UIVisualEffectView *glass = (UIVisualEffectView *)pane;
     NSNumber *was = objc_getAssociatedObject(pane, &kTintedKey);
     if (!glass.effect || (was ? was.boolValue == bright : !bright)) return;
@@ -73,12 +77,12 @@ void (^SGRPlatterTinted)(void);
 
 UIColor *SGRTabBarGlassTint(UIView *platter) {
     UIColor *picked = SGRTabBarColor();
-    if (picked && platter) SGStopBehind(platter);
+    if (picked && platter) SGRStopBehind(platter);
     if (picked || !SGRBarTint()) return picked;
     static UIColor *dark;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ dark = [UIColor colorWithWhite:0 alpha:SGRBarDim]; });
-    return SGBrightBehind(platter, ^(UIView *view) {
+    return SGRBrightBehind(platter, ^(UIView *view) {
         SGRTintTabBarPlatter(view);
         if (SGRPlatterTinted) SGRPlatterTinted();
     }) ? dark : nil;

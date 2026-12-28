@@ -6,7 +6,7 @@
 static const int kBars[] = {16, 8, 32};
 // Of what the two share at the most, by the length: bars, as they are felt, and seconds, 49.5 being 16 bars at 78 beats a minute. A short one is
 // short however ill the two go together: it is for going on to the next song soon.
-static const int kMostBars[] = {24, 8, 32};
+static const int kMostBars[] = {64, 8, 64};
 static const double kMost[] = {49.5, 18, 49.5};
 static const double kMostAlone = 33;     // and the song is by itself, but where it is played whole
 static const double kUsual = 120;        // beats a minute, where not known

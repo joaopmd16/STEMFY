@@ -88,7 +88,7 @@ static SGModRow *partRow(SGSingMixPart part) {
 }
 
 static NSString *signature(void) {
-    return [NSString stringWithFormat:@"%ld %ld %ld %d %d %ld %ld", (long)SGInt(SGKeyStemRecipe, 0), (long)SGInt(SGKeyStemKey, 0), (long)SGInt(SGKeyStemSwap, 1), SGEnabled(SGKeyStemSnap), SGHidden(SGKeyStemRestore), (long)SGInt(SGKeyStemParts, kAllButVocals),
+    return [NSString stringWithFormat:@"%ld %ld %d %d %ld %ld", (long)SGInt(SGKeyStemKey, 0), (long)SGInt(SGKeyStemSwap, 1), SGEnabled(SGKeyStemSnap), SGHidden(SGKeyStemRestore), (long)SGInt(SGKeyStemParts, kAllButVocals),
                                       (long)SGInt(SGKeyStemCross, 0)];
 }
 
@@ -125,13 +125,7 @@ static NSString *factsText(NSString *uri, BOOL other) {
 // What a part does on the way over that is made or under way.
 static SGModRow *doesRow(SGSingMixPart part) {
     SGModRow *row = SGStatRow(SGSingMixPartName(part), ^NSString * {
-        switch (SGSingMashupWill(part)) {
-            case 0: return SGL(@"Swaps");
-            case 1: return SGL(@"Layer");
-            case 2: return SGL(@"Stays");
-            case 3: return SGL(@"Drops out");
-            default: return @"–";
-        }
+        return SGSingMashupWill() ? SGL(@"Swaps") : @"–";
     });
     return SGWithPartSymbol(row, SGSingMixPartSymbol(part));
 }
@@ -141,10 +135,9 @@ static NSArray<SGModSection *> *sectionsOf(Tab tab) {
         return @[
             SGNotedSection(@"Transition", @[
                 choice(@"Length", nil, SGKeyStemCross, 0, @[@"Short", @"Balanced", @"Full song", @"Off"], @[@1, @0, @2, @3]),
-                choice(@"Stem strategy", nil, SGKeyStemRecipe, 0, @[@"Automatic", @"Complete", @"Groove only", @"Texture"], @[@0, @1, @2, @3]),
                 choice(@"Next song starts", nil, SGKeyStemStart, 0, @[@"On its drop", @"At the beginning"], @[@0, @1]),
                 SGPageRow(@"Suggested next", ^UIViewController * { return SGRPlayerStemNextPage(); }),
-            ], @"Length is how much of this song plays before the next one, and the mark on the bar moves at once. Automatic swaps the parts that go well together, lays some thinly over this song's, and keeps the ones that would clash. The voice is always last."),
+            ], @"Length is how much of this song plays before the next one, and the mark on the bar moves at once. The next song's drums come in first, then its bass and its melody, and its voice as the bar ends."),
             SGNotedSection(@"This transition", @[doesRow(SGSingMixDrums), doesRow(SGSingMixBass), doesRow(SGSingMixMelody), doesRow(SGSingMixVocals)], nil),
         ];
     }
@@ -171,7 +164,7 @@ static NSArray<SGModSection *> *sectionsOf(Tab tab) {
     if (tab == TabBeat) {
         SGModRow *grid = choice(@"Beat grid", nil, SGKeyStemSwap, 1, @[@"Bar", @"Beat", @"½ beat", @"¼ beat"], @[@0, @1, @3, @4]), *back = SGHideRow(@"Back at once", @"The other parts are back the moment you let go", SGKeyStemRestore);
         grid.dimsWithout = back.dimsWithout = SGKeyStemSnap;
-        return @[SGNotedSection(@"On the beat", @[SGSwitchRow(@"Snap to the beat", @"Parts you hold, turn off or swap wait for the beat", SGKeyStemSnap), grid, back], nil)];
+        return @[SGNotedSection(@"On the beat", @[SGSwitchRow(@"Snap to the beat", @"Parts you turn off or swap wait for the beat. Holding one is instant", SGKeyStemSnap), grid, back], nil)];
     }
     return @[SGNotedSection(@"Mashup", @[
         partRow(SGSingMixVocals), partRow(SGSingMixMelody), partRow(SGSingMixBass), partRow(SGSingMixDrums),
