@@ -950,7 +950,7 @@ int main(int argc, char **argv) {
             return bad != 0;
         }
         if (sg_begins) {
-            printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times, %.2f s at worst\n", sg_from[1], sg_joined[2], sg_drops, sg_drop);
+            printf("the song tapped on was gone into at %.1f s (32), and the one after it in at %.1f s; the bar went backward %d times, %.2f s at worst (at %.1f s)\n", sg_from[1], sg_joined[2], sg_drops, sg_drop, sg_dropAt);
             // Its bar begins anew where it is gone into, a moment after it began.
             bad += fabs(sg_from[1] - 32) > 0.1 || sg_joined[2] < 35 || sg_joined[2] > 100 || sg_drops > 1 || sg_drop > 1.5;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);

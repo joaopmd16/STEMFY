@@ -155,10 +155,10 @@ static struct { double from, lasts, mark, to; } sg_tail;
 static os_unfair_lock sg_barLock = OS_UNFAIR_LOCK_INIT;
 static SGSingStemBar sg_bar;
 // How its `at` goes on between two ticks, which a beat being heard holds up for seconds: by how far the loop is, or by what has played.
-static struct { BOOL loop, late, goes; unsigned generation; double from, lasts, rate, mark, to; } sg_barRuns;   // and the mark and the end really gone by
+static struct { BOOL loop, late, goes; unsigned generation; double from, lasts, rate, since, mark, to, shownSince; } sg_barRuns;   // and the mark and the end really gone by
 // What the bar shows of a stretch, from its beginning on: where the mark and the end are moves by a bar or two as the beat is heard
 // better, and nobody is to see that. The place in it is stretched to fit (onBar), so it is at the mark as the next song comes in.
-static struct { BOOL known; NSInteger how; double begins, duration, mark, to, more; } sg_shown;   // `more`: what the stretch is longer by, for enough to be ahead at its mark
+static struct { BOOL known; NSInteger how; double begins, duration, mark, to, more, since, shownSince, wasMark, wasTo, wasShown; } sg_shown;   // `more`: what the stretch is longer by, for enough to be ahead at its mark
 static atomic_bool sg_two, sg_may;   // two songs, or the way to the second; and SGSingMashupMayHold
 // The music of another song under this one's voice.
 // By URI, NSNull for a song without one; under itself.
@@ -756,12 +756,18 @@ static NSInteger kindOfMix(void) {
 static BOOL stretched(NSInteger how) { return how == 0 || how == 1; }
 
 // A place in a stretch with its mark and its end at `mark` and `to`, in one that has them at `shownMark` and `shownTo`; -1 for no mark.
-static double onBar(double at, double mark, double to, double shownMark, double shownTo) {
+// `since` and `shownSince`, how far it was and what was shown as the mark was heard to be elsewhere: from there it goes on to the mark's new place,
+// a little faster or slower, and never jumps, nor goes back.
+static double onBar(double at, double since, double mark, double to, double shownSince, double shownMark, double shownTo) {
+    if (since > 0 && at <= since) return at * shownSince / since;
+    double shown;
     if (mark > 0 && shownMark > 0) {
-        if (at <= mark) return at * shownMark / mark;
-        return shownMark + (at - mark) * (shownTo - shownMark) / fmax(to - mark, 0.1);
+        if (at <= mark) shown = shownSince + (at - since) * (shownMark - shownSince) / fmax(mark - since, 0.1);
+        else shown = shownMark + (at - mark) * (shownTo - shownMark) / fmax(to - mark, 0.1);
+    } else {
+        shown = to > 0 ? shownSince + (at - since) * (shownTo - shownSince) / fmax(to - since, 0.1) : at;
     }
-    return to > 0 ? at * shownTo / to : at;
+    return fmax(shown, shownSince);
 }
 
 static SGSingClip *clipOf(NSString *uri);
@@ -2146,7 +2152,7 @@ static void keepTime(SGSingEnginePlace at) {
         mark = sg_tail.mark, to = sg_tail.to;
         bar.mark = as ? sg_shown.mark : mark;
         bar.to = as ? sg_shown.to : to;
-        bar.at = onBar(sg_tail.from + SGSingEngineLoopPlace(sg_engine) * sg_tail.lasts, mark, to, bar.mark, bar.to);
+        bar.at = onBar(sg_tail.from + SGSingEngineLoopPlace(sg_engine) * sg_tail.lasts, 0, mark, to, 0, bar.mark, bar.to);
     } else if (sg_clock.known && sg_clock.generation == at.generation && sg_clock.duration > 0) {
         Plan plan = planNow();
         double heard = secondsAt((double)at.played);
@@ -2176,13 +2182,20 @@ static void keepTime(SGSingEnginePlace at) {
             const double mark = secondsAt(plan.mark) - sg_begins, ends = fmax(1, secondsAt(plan.end) - sg_begins);
             sg_shown.known = YES, sg_shown.how = how, sg_shown.begins = sg_begins, sg_shown.duration = sg_clock.duration;
             sg_shown.mark = plan.marks && mark > 1 ? mark : -1, sg_shown.to = ends;
+            sg_shown.since = sg_shown.shownSince = sg_shown.wasTo = 0;
             plan = planNow();
         }
         to = secondsAt(plan.end) - sg_begins;
         mark = plan.marks && secondsAt(plan.mark) > sg_begins ? secondsAt(plan.mark) - sg_begins : -1;
         bar.mark = sg_shown.mark;
         bar.to = sg_shown.to;
-        bar.at = onBar(heard - sg_begins, mark, to, bar.mark, bar.to);
+        const double gone = heard - sg_begins;
+        if (sg_shown.wasTo > 0 && gone > 0 && (fabs(mark - sg_shown.wasMark) > 0.05 || fabs(to - sg_shown.wasTo) > 0.05 || bar.mark != sg_shown.wasShown)) {
+            const double shown = onBar(gone, sg_shown.since, sg_shown.wasMark, sg_shown.wasTo, sg_shown.shownSince, sg_shown.wasShown, bar.to);
+            sg_shown.since = gone, sg_shown.shownSince = fmin(shown, bar.to);
+        }
+        if (!sg_shown.wasTo || gone == sg_shown.since) sg_shown.wasMark = mark, sg_shown.wasTo = to, sg_shown.wasShown = bar.mark;
+        bar.at = onBar(gone, sg_shown.since, mark, to, sg_shown.shownSince, bar.mark, bar.to);
         // Past the mark with the next song's music still on its way, or a mashup only just begun: it waits at the mark for the way over.
         const BOOL waits = sg_under || blends() || SGSingMashupOverNear(sg_likeliest) >= 0.1;
         sg_late = bar.mark > 0 && plan.marks && !sg_asked && (sg_auto ? sg_late : waits && (double)at.played >= plan.mark && stretched(how));
@@ -2277,6 +2290,8 @@ static void keepTime(SGSingEnginePlace at) {
         sg_barRuns.rate = sg_rate;
         sg_barRuns.mark = mark;
         sg_barRuns.to = to;
+        sg_barRuns.since = loop ? 0 : sg_shown.since;
+        sg_barRuns.shownSince = loop ? 0 : sg_shown.shownSince;
     }
     os_unfair_lock_unlock(&sg_barLock);
 }
@@ -2732,10 +2747,10 @@ SGSingStemBar SGSingMashupBar(void) {
     os_unfair_lock_unlock(&sg_barLock);
     if (!bar.known || !sg_mixes || runs.rate <= 0) return bar;
     if (runs.loop) {
-        bar.at = onBar(runs.from + SGSingEngineLoopPlace(sg_mixes) * runs.lasts, runs.mark, runs.to, bar.mark, bar.to);
+        bar.at = onBar(runs.from + SGSingEngineLoopPlace(sg_mixes) * runs.lasts, runs.since, runs.mark, runs.to, runs.shownSince, bar.mark, bar.to);
     } else {
         SGSingEnginePlace now = SGSingEngineWhere(sg_mixes);
-        if (now.generation == runs.generation) bar.at = onBar(now.played / runs.rate + runs.from, runs.mark, runs.to, bar.mark, bar.to);
+        if (now.generation == runs.generation) bar.at = onBar(now.played / runs.rate + runs.from, runs.since, runs.mark, runs.to, runs.shownSince, bar.mark, bar.to);
         if (runs.late) bar.at = runs.goes ? fmax(bar.at, bar.mark) : bar.mark;
     }
     bar.at = fmax(0, fmin(bar.at, bar.to));
@@ -2759,7 +2774,7 @@ void SGSingMashupSeek(double seconds) {
     if (sg_state == SGSingMashupOff || sg_phase != SGSingStemAlone) return;
     dispatch_async(sg_queue, ^{
         os_unfair_lock_lock(&sg_barLock);
-        double at = onBar(seconds, sg_bar.mark, sg_bar.to, sg_barRuns.mark, sg_barRuns.to);
+        double at = onBar(seconds, sg_barRuns.shownSince, sg_bar.mark, sg_bar.to, sg_barRuns.since, sg_barRuns.mark, sg_barRuns.to);
         os_unfair_lock_unlock(&sg_barLock);
         double to = fmax(0, sg_begins + at);
         if (sg_begins < 0) return;
