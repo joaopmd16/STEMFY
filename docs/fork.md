@@ -70,6 +70,7 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | No painel das 4 partes: segurar 1, 2 ou 3 bolinhas toca só elas juntas, e ao soltar volta tudo; um toque desliga a parte e outro liga de novo | `solo:down:` e `turn:` em `PlayerStems.m`, `SGSingMashupSolo` |
 | O trecho da próxima: separado nas 4 partes, o 1 do compasso pelo modelo de batida (fora da fila), e girado até bumbo e caixa caírem onde os da principal caem. O volume é o da música inteira contra a música inteira, 20% acima; bateria nunca muda de tom; com duas músicas tudo baixa 22% (o StemFM deixa folga e nunca estoura) e a soma é arredondada acima de 0,8, sem cortar | `SGSingClip.m`, `turnOf` e `loopOf` em `SGSingMashup.m`, `rounded` e `curve` em `SGSingEngine.m` |
 | Segurar passar não espera a marca nem a música à frente: a mistura começa no compasso seguinte, assim que a música da próxima está na mão, e ela é preparada antes de qualquer coisa | `SGSingMashupHurry`, `pushOn` em `PlayerStems.m` |
+| "Aumentar o volume" no ⋯ do player: Desativado, +3 dB ou +6 dB, pelo ganho e limitador dos efeitos de áudio, também no Modo stem e com os efeitos desligados | `boostMenu` em `PlayerMenu.m`, `SGKeyDSPBoost`, `applyMaster` em `AudioEffects.x` |
 | Capa sempre na de 640 | `SGRTrackArtwork` |
 | Sem trecho da próxima, a transição usa os últimos compassos da própria música, na mesma ordem: bateria, baixo, melodia, voz | `kWay` em `SGSingMashup.m`, `SGSingEngineSetMashFade` |
 | "Modo stem" no ⋯ liga e desliga tudo isso de uma vez: botão, microfones, sliders e o Karaokê | `SGRPlayerSetStemMode` em `PlayerMixButton.m`, `SGKeyStemMode` |
@@ -130,6 +131,11 @@ Do Karaokê deles ficaram de fora, de propósito, o cache em disco das músicas 
 tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são páginas nossas, em `App/Pages.m`.
 
 ## A fazer
+
+- **Pedidos de 31/12/2026, para ver com ele:**
+  - **Transições secas:** a próxima entra alta demais; em música calma a virada tem que ser mais suave. As da gravação de 5 músicas ficaram boas. Depurar pelo DevTools no site do StemFM, como o Muse fez.
+  - **Canvas não toca**, no player e na tela bloqueada (causa não achada no código). No Modo stem o player não tem Canvas por desenho; com Pouca Energia ou Reduzir Movimento também não; a arte da tela bloqueada vem desligada. No log: "the clip ..." e "lock motion:".
+  - **Bateria e calor:** o fundo do Modo stem agora vai a 60 no máximo (30 no calor "Serious"), e a borda cai para 60 no primeiro calor ou com Pouca Energia. Falta ele testar.
 
 - **Conferir com ele o IPA de 28/12/2026, de dia:** pipocadas, volume, 808 no baixo, borda a 120 Hz. A versão que ele chamou de mais estável até aqui está no branch `estavel-28-12` (`d39c656b`): voltar para ela se este piorar. Se ainda pipocar, pedir um print do menu do tipo de mix logo depois.
 - **O título na tela bloqueada não abre o app no Modo stem (João, 28/12/2026, 11:25):** causa não provada. Nada nosso mexe no toque; o suspeito era a hora da barra reenviada a cada segundo, que refaz o título, e agora é a cada 10 s no máximo. No log: "the lock screen is told". Se continuar, desligar `StemClock.x` num IPA de teste e comparar.
