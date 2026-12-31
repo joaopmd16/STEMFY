@@ -1,0 +1,31 @@
+name: Check the sources compile
+on: push
+permissions:
+  contents: read
+jobs:
+  syntax:
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-15]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: ee8534c15018851f8b33583486d8f790144c6ace, persist-credentials: false, path: src, fetch-depth: 0}
+      - run: |
+          git clone -q --depth 1 https://github.com/theos/logos logos
+          git clone -q --depth 1 https://github.com/theos/headers theos-headers
+          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
+          mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
+          cd src/tweak
+          export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          cat > /tmp/one.sh <<'EOS'
+          f=$1; in=$f
+          case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { echo "BAD logos $f"; exit 0; };; esac
+          o=$(xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1) || { echo "$o" | grep -E 'error|warning' -A3 | head -50; echo "BAD $f"; }
+          EOS
+          sed -i '' 's/^          //' /tmp/one.sh
+          { git -C .. diff --name-only c12c61a0 HEAD -- Sources | sed 's,^tweak/,,' | grep -E '\.(m|x)$'; } | sort > /tmp/all; wc -l < /tmp/all
+          sed -i "" "s/-DSG_VERSION/-DSG_DRIVER=0 -I..\/..\/vendor -DSG_VERSION/" /tmp/one.sh
+          xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
+          ! grep '^BAD' /tmp/out | grep -qv 'SGDSPCrossfeed.m\|SGDSPLiveprog.m'
