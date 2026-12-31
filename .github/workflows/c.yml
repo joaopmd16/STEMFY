@@ -25,7 +25,7 @@ jobs:
           o=$(xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1) || { echo "$o" | grep -E 'error|warning' -A3 | head -50; echo "BAD $f"; }
           EOS
           sed -i '' 's/^          //' /tmp/one.sh
-          { git -C .. diff --name-only c12c61a0 HEAD -- Sources | sed 's,^tweak/,,' | grep -E '\.(m|x)$'; } | sort > /tmp/all; wc -l < /tmp/all
+          { git -C .. diff --name-only c12c61a0 HEAD -- tweak/Sources | sed 's,^tweak/,,' | grep -E '\.(m|x)$'; } | sort > /tmp/all; wc -l < /tmp/all
           sed -i "" "s/-DSG_VERSION/-DSG_DRIVER=0 -I..\/..\/vendor -DSG_VERSION/" /tmp/one.sh
           xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
           ! grep '^BAD' /tmp/out | grep -qv 'SGDSPCrossfeed.m\|SGDSPLiveprog.m'
