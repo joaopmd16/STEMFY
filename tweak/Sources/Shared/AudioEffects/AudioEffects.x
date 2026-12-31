@@ -383,10 +383,15 @@ static NSData *textFile(NSString *path) {
     return data;
 }
 
+// The switch is on, and not only the volume boost: what the engine holds is the user's effects. The queue's alone.
+static BOOL sg_full;
+
 static void applyOutput(SGDSPEngine *engine) {
-    double gain = SGDSPNumber(SGKeyDSPPostGain), threshold = SGDSPNumber(SGKeyDSPLimiterThreshold), release = SGDSPNumber(SGKeyDSPLimiterRelease);
+    double gain = SGDSPNumber(SGKeyDSPBoost) + (sg_full ? SGDSPNumber(SGKeyDSPPostGain) : 0);
+    double threshold = sg_full ? SGDSPNumber(SGKeyDSPLimiterThreshold) : SGDSPRangeFor(SGKeyDSPLimiterThreshold).fallback;
+    double release = sg_full ? SGDSPNumber(SGKeyDSPLimiterRelease) : SGDSPRangeFor(SGKeyDSPLimiterRelease).fallback;
     SGDSPEngineSetOutput(engine, gain, threshold, release);
-    SGDSPEngineSetBalance(engine, SGAutoEqBalance() / 100.0);
+    SGDSPEngineSetBalance(engine, sg_full ? SGAutoEqBalance() / 100.0 : 0);
     // Set again on every start of Spotify's output; logged when it changed.
     static NSString *logged;
     NSString *text = [NSString stringWithFormat:@"dsp: output gain %+.1f dB, limiter at %.1f dB releasing in %.1f ms", gain, threshold, release];
@@ -502,6 +507,7 @@ static NSMutableSet<NSString *> *sg_broken;
 
 static void applyAll(SGDSPEngine *engine) {
     applyOutput(engine);
+    if (!sg_full) return;
     for (NSString *effect in SGDSPEffectSwitches()) {
         if (![sg_broken containsObject:effect]) applyEffect(engine, effect);
     }
@@ -574,7 +580,9 @@ static void setTending(BOOL on) {
 // The switch and the output's format: the engine made or moved to the output's rate, everything set when
 // it was, and the notify let in or kept out. Answers whether every effect was set.
 static BOOL applyMaster(void) {
-    if (!SGDSPSwitch(SGKeyDSP)) {
+    const BOOL full = SGDSPSwitch(SGKeyDSP);
+    if (!full && SGDSPNumber(SGKeyDSPBoost) <= 0) {
+        sg_full = NO;
         setTending(NO);
         if (atomic_exchange(&sg_running, false)) {
             // What the effects hold goes with them: a long impulse response is megabytes.
@@ -612,9 +620,11 @@ static BOOL applyMaster(void) {
         [sg_broken removeAllObjects];
         SGLog(@"dsp: the engine follows the output to %.0f Hz", rate);
         everything = YES;
-    } else if (!atomic_load(&sg_running)) {
+    } else if (!atomic_load(&sg_running) || full != sg_full) {
         everything = YES;   // the switch going off dropped them
     }
+    if (sg_full && !full) SGDSPEngineDropEffects(engine);
+    sg_full = full;
     if (everything) applyAll(engine);
     else applyOutput(engine);
     if (!atomic_load(&sg_running)) {
@@ -641,7 +651,7 @@ static void drain(void) {
     SGDSPEngine *engine = atomic_load(&sg_engine);
     // Without an engine, or with the switch off, nothing is set: every effect is when the engine is made or the
     // switch goes on. What an effect that was changed had said no longer holds.
-    if (!engine || !atomic_load(&sg_running)) {
+    if (!engine || !atomic_load(&sg_running) || !sg_full) {
         for (NSString *effect in effects) setError(effect, nil);
         return;
     }

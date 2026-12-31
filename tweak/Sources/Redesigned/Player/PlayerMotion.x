@@ -550,6 +550,15 @@ static CGImageRef headOf(CGImageRef cover) CF_RETURNS_RETAINED {
         && !SGPlayerState().isPaused && !SGRCoveredByWindow(self) && !SGRPlayerSkinShowing();
     if (may) [_player play];
     else [_player pause];
+    // Why a clip stands still, for the log a user sends, told when it changes.
+    if (_player) {
+        NSString *why = may ? @"plays" : !self.window ? @"is off screen" : !front ? @"waits, Spotify is not in front"
+            : SGRPlayerIsTransitioning() ? @"waits for the player to open or close" : SGRReduceMotion() ? @"is still, Reduce Motion is on"
+            : NSProcessInfo.processInfo.lowPowerModeEnabled ? @"is still, Low Power Mode is on" : SGPlayerState().isPaused ? @"is still, the song is paused"
+            : SGRCoveredByWindow(self) ? @"is still, a window covers it" : @"is still, a player style is showing";
+        static NSString *told;
+        if (why != told) SGLog(@"redesign player: the clip %@", told = why);
+    }
     // A paused player still draws the clip's first frame, so the count runs whenever it is on screen in front.
     if (_player && self.window && front && !_timing && !_clip.readyForDisplay) {
         _timing = YES;

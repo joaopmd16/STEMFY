@@ -957,13 +957,14 @@ static BOOL touches(CGRect rect, CGPoint center, CGFloat radius);
 
 // The rings, drawn from the sound while there is any.
 - (void)beatOn:(BOOL)on {
-    // With every refresh of the screen, 120 a second on most phones: moving pictures that are there costs little, and at half of that or less, as
-    // it once was on a hot phone, it is seen to stutter. The models alone bring Serious with a charger or a recording, so only Critical counts.
-    // One that saves power refreshes less often by itself.
+    // The rings, which are only moved, go with every refresh of a cool phone, 120 a second on most; 60 from the first warmth or in Low Power
+    // Mode, and 30 at Critical. The field is worked out here point by point, so it goes at 60 at most, and 30 from Serious up: it is soft, and
+    // what it saves leaves the phone cooler for the models.
     NSProcessInfo *phone = NSProcessInfo.processInfo;
     const NSProcessInfoThermalState heat = phone.thermalState;
-    const float rate = heat >= NSProcessInfoThermalStateCritical ? 30 : MAX(60, (self.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond);
-    self.field.rate = heat >= NSProcessInfoThermalStateSerious ? MIN(rate, 60) : rate;
+    const BOOL saves = heat >= NSProcessInfoThermalStateFair || phone.lowPowerModeEnabled;
+    const float rate = heat >= NSProcessInfoThermalStateCritical ? 30 : saves ? 60 : MAX(60, (self.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond);
+    self.field.rate = heat >= NSProcessInfoThermalStateSerious ? 30 : 60;
     if (rate != _rate) {
         _rate = rate;
         if (_beats) _beats.preferredFrameRateRange = CAFrameRateRangeMake(MIN(rate, 80), MAX(rate, 60), rate);

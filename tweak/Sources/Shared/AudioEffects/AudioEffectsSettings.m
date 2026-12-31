@@ -18,6 +18,7 @@ typedef struct {
 
 static const SGDSPNumberKey kNumbers[] = {
     {SGKeyDSPPostGain,          {-12, 12, 0, 0.5}},
+    {SGKeyDSPBoost,             {0, 6, 0, 1}},
     {SGKeyDSPLimiterThreshold,  {-24, 0, -0.3, 0.1}},
     {SGKeyDSPLimiterRelease,    {10, 500, 100, 5}},
     {SGKeyDSPCompanderTime,     {0.05, 0.5, 0.2, 0.01}},

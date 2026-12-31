@@ -2336,6 +2336,7 @@ const char *const SGLanguage_ko[] = {
     "Vitrine DJ's match file", "Vitrine DJ의 어울림 파일",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
     "Sleep Timer", "취침 타이머",
+    "Volume boost", "볼륨 부스트",
     "Turn Off Timer", "타이머 끄기",
     "Ending…", "곧 종료…",
     "%lds left", "%ld초 남음",

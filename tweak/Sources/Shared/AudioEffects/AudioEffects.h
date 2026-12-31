@@ -22,6 +22,8 @@
 
 // Output control, applied while the master switch is on.
 #define SGKeyDSPPostGain                @"spotifyglass.dsp.postGain"            // dB
+// The player's ⋯ volume boost, dB. It runs the engine by itself with the switch off, with no effect and the limiter at its default.
+#define SGKeyDSPBoost                   @"spotifyglass.dsp.boost"
 #define SGKeyDSPLimiterThreshold        @"spotifyglass.dsp.limiterThreshold"    // dB
 #define SGKeyDSPLimiterRelease          @"spotifyglass.dsp.limiterRelease"      // ms
 

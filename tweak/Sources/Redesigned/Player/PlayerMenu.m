@@ -27,6 +27,7 @@
 #import "Redesigned/ContextMenu/SGRDropdownController.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Headers/SPTPlayer.h"
+#import "Shared/AudioEffects/AudioEffects.h"
 #import "Shared/Player/KaraokePanel.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/PodcastChapters.h"
@@ -729,11 +730,28 @@ static UIMenu *repeatMenu(void) {
     return menu;
 }
 
+// Louder than the phone's loudest, for a quiet song or a quiet output: the engine of the audio effects, whose limiter keeps the peaks under
+// full scale. It works with the effects off, and in the stem mode too.
+static UIMenu *boostMenu(void) {
+    const double now = SGDSPNumber(SGKeyDSPBoost);
+    NSMutableArray<UIMenuElement *> *items = [NSMutableArray array];
+    for (NSNumber *decibels in @[@0, @3, @6]) {
+        NSString *title = decibels.intValue ? [NSString stringWithFormat:@"+%d dB", decibels.intValue] : SGL(@"Off");
+        UIAction *item = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
+            SGDSPSetNumber(SGKeyDSPBoost, decibels.doubleValue);
+        }];
+        item.state = fabs(now - decibels.doubleValue) < 0.5 ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [items addObject:item];
+    }
+    return [UIMenu menuWithTitle:SGL(@"Volume boost") image:symbol(@"speaker.wave.3") identifier:nil options:0 children:items];
+}
+
 static NSArray<UIMenuElement *> *playerItems(UIView *more) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu(more)];
     if (SGSingMashupNow() != SGSingMashupOff && !SGRPlayerLyricsOpen()) [items insertObject:stemItems() atIndex:0];
     UIAction *karaoke = karaokeItem(more);
     if (karaoke) [items addObject:karaoke];
+    [items addObject:boostMenu()];
     [items addObject:sleepTimerMenu()];
     UIAction *shuffle = shuffleItem();
     if (shuffle) [items addObject:shuffle];

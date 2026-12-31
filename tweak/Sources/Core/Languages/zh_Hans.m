@@ -2336,6 +2336,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "Vitrine DJ's match file", "Vitrine DJ 的搭配文件",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
     "Sleep Timer", "睡眠定时器",
+    "Volume boost", "音量增强",
     "Turn Off Timer", "关闭定时器",
     "Ending…", "即将结束…",
     "%lds left", "剩余 %ld 秒",

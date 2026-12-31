@@ -2336,6 +2336,7 @@ const char *const SGLanguage_ja[] = {
     "Vitrine DJ's match file", "Vitrine DJの相性ファイル",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
     "Sleep Timer", "スリープタイマー",
+    "Volume boost", "音量ブースト",
     "Turn Off Timer", "タイマーをオフ",
     "Ending…", "まもなく終了…",
     "%lds left", "残り %ld 秒",

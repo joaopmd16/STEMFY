@@ -2664,6 +2664,7 @@ const char *const SGLanguage_pl[] = {
     "Trim to the visible part", "Przytnij do widocznej części",
     "White", "Biały",
     "Sleep Timer", "Wyłącznik czasowy",
+    "Volume boost", "Wzmocnienie głośności",
     "Turn Off Timer", "Wyłącz wyłącznik czasowy",
     "Ending…", "Kończy się…",
     "%lds left", "Pozostało %ld s",
